@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Camera,
   ClipboardList,
-  Flame,
   Lock,
+  Search,
   Settings,
-  UserCheck,
+  X,
 } from 'lucide-react';
 import type { ApplicantRecord, HealthStatus } from '@/lib/types';
 import { ScanAndInputForm } from './ScanAndInputForm';
@@ -19,157 +19,181 @@ interface AppWorkspaceProps {
   codeGsContent: string;
 }
 
-type ActiveTab = 'input' | 'list' | 'setup';
-const MANAGER_NAME_KEY = 'kopdes_pakem_manager_name';
+type ActiveTab = 'list' | 'input' | 'setup';
 
 export function AppWorkspace({ health, codeGsContent }: AppWorkspaceProps) {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('input');
-  const [managerName, setManagerName] = useState<string>('');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('list');
+  const [globalSearch, setGlobalSearch] = useState<string>('');
   const [editingRecord, setEditingRecord] = useState<ApplicantRecord | null>(null);
   const [refreshSignal, setRefreshSignal] = useState(0);
 
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(MANAGER_NAME_KEY);
-      if (saved) setManagerName(saved);
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const handleManagerNameChange = (name: string) => {
-    setManagerName(name);
-    try {
-      localStorage.setItem(MANAGER_NAME_KEY, name);
-    } catch {
-      // ignore
+  const handleGlobalSearchChange = (value: string) => {
+    setGlobalSearch(value);
+    if (value.trim() && activeTab !== 'list') {
+      setActiveTab('list');
     }
   };
 
   if (health.locked) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100 p-4">
-        <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-100 text-red-700">
-            <Lock className="h-7 w-7" />
+      <main className="min-h-screen bg-[#F5F5F7]">
+        <div className="h-1 w-full bg-[#CC2331]" />
+        <div className="flex min-h-[calc(100vh-4px)] items-center justify-center p-5">
+          <div className="kdkmp-card w-full max-w-md p-8 text-center">
+            <img
+              src="/images/logo-kdkmp.png"
+              alt="Logo KDKMP Merah Putih"
+              className="mx-auto mb-5 h-20 w-auto object-contain"
+            />
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FDF2F3] text-[#CC2331]">
+              <Lock className="h-5 w-5" />
+            </div>
+            <h1 className="mt-4 text-xl font-extrabold tracking-tight text-[#141416]">
+              Pendataan Telah Ditutup
+            </h1>
+            <p className="mt-2 text-sm leading-relaxed text-zinc-500">
+              Input data KTP & KK Waiting List Gas LPG untuk{' '}
+              <strong className="text-[#141416]">{health.kopdes_name}</strong> sudah selesai dan akses aplikasi ini telah dikunci oleh Admin.
+            </p>
           </div>
-          <h1 className="mt-4 text-xl font-extrabold text-slate-900">
-            Pendataan Telah Ditutup
-          </h1>
-          <p className="mt-2 text-sm text-slate-600">
-            Input data KTP & KK Waiting List Gas LPG untuk{' '}
-            <strong>{health.kopdes_name}</strong> sudah selesai dan akses aplikasi ini telah dikunci oleh Admin.
-          </p>
         </div>
       </main>
     );
   }
 
+  const systemReady = health.gemini_configured && health.sheet_configured;
+
   return (
-    <div className="min-h-screen bg-slate-50">
-      {/* HEADER */}
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto max-w-5xl px-3 py-3 sm:px-6">
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-red-700 to-red-600 text-white shadow-xs">
-                <Flame className="h-5 w-5" />
-              </div>
-              <div>
-                <h1 className="text-sm font-extrabold leading-tight text-slate-900 sm:text-base">
+    <div className="flex min-h-screen flex-col bg-[#F5F5F7]">
+      {/* ULTRA-THIN BRAND ACCENT */}
+      <div className="h-[3px] w-full bg-[#CC2331]" />
+
+      {/* SLEEK GLASS STICKY HEADER */}
+      <header className="sticky top-0 z-40 border-b border-black/[0.06] bg-white/88 backdrop-blur-xl">
+        <div className="mx-auto max-w-4xl px-3.5 pb-2.5 pt-2.5 sm:px-6 sm:py-3">
+          {/* TOP ROW: LOGO + STATUS + DESKTOP SEARCH */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+              <img
+                src="/images/logo-kdkmp.png"
+                alt="Logo KDKMP Merah Putih"
+                className="h-9 w-auto shrink-0 object-contain sm:h-11"
+              />
+              <div className="h-6 w-px bg-zinc-200 sm:h-7" />
+              <div className="min-w-0">
+                <h1 className="truncate text-[13px] font-extrabold tracking-tight text-[#141416] sm:text-base">
                   {health.kopdes_name}
                 </h1>
-                <p className="text-xs font-medium text-slate-500">
-                  Input Waiting List Gas LPG • Scan KTP & KK ke Google Spreadsheet
+                <p className="truncate text-[11px] font-medium text-zinc-500">
+                  Waiting List Gas LPG
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Nama Manager Quick Input */}
-              <div className="flex flex-1 items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1.5 sm:flex-none">
-                <UserCheck className="h-4 w-4 shrink-0 text-red-700" />
+            <div className="flex items-center gap-2">
+              {/* Desktop Global Search */}
+              <div className="hidden items-center gap-2 rounded-full border border-zinc-200/90 bg-[#F5F5F7] px-3.5 py-2 transition focus-within:border-[#CC2331] focus-within:bg-white focus-within:ring-3 focus-within:ring-[#CC2331]/10 sm:flex sm:w-64">
+                <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                 <input
                   type="text"
-                  value={managerName}
-                  onChange={(e) => handleManagerNameChange(e.target.value)}
-                  placeholder="Nama Manager Anda..."
-                  className="w-full min-w-[140px] bg-transparent text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:outline-none sm:w-40"
+                  value={globalSearch}
+                  onChange={(e) => handleGlobalSearchChange(e.target.value)}
+                  placeholder="Cari Nama, NIK, KK, Dusun..."
+                  className="w-full bg-transparent text-xs font-medium text-[#141416] placeholder:text-zinc-400 focus:outline-none"
                 />
+                {globalSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setGlobalSearch('')}
+                    className="rounded-full p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700"
+                    title="Hapus pencarian"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
 
               <button
                 type="button"
                 onClick={() => setActiveTab('setup')}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
-                  health.gemini_configured && health.sheet_configured
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                    : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                  systemReady
+                    ? 'border-emerald-200 bg-emerald-50/90 text-emerald-700 hover:bg-emerald-100'
+                    : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
                 }`}
               >
                 <span
-                  className={`h-2 w-2 rounded-full ${
-                    health.gemini_configured && health.sheet_configured
-                      ? 'bg-emerald-500'
-                      : 'bg-amber-500'
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    systemReady ? 'bg-emerald-500' : 'bg-amber-500'
                   }`}
                 />
-                {health.gemini_configured && health.sheet_configured
-                  ? 'AI & Sheet Siap'
-                  : 'Cek Setup'}
+                <span className="sm:hidden">{systemReady ? 'Siap' : 'Setup'}</span>
+                <span className="hidden sm:inline">
+                  {systemReady ? 'AI & Sheet Aktif' : 'Cek Setup'}
+                </span>
               </button>
             </div>
           </div>
 
-          {/* TABS */}
-          <nav className="mt-3 grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1">
-            <TabButton
-              active={activeTab === 'input'}
-              onClick={() => setActiveTab('input')}
-              icon={<Camera className="h-4 w-4" />}
-              label="Input & Scan"
+          {/* MOBILE GLOBAL SEARCH (FULL WIDTH PILL) */}
+          <div className="mt-2.5 flex items-center gap-2 rounded-2xl border border-zinc-200/80 bg-[#F5F5F7] px-3.5 py-2.5 transition focus-within:border-[#CC2331] focus-within:bg-white focus-within:ring-3 focus-within:ring-[#CC2331]/10 sm:hidden">
+            <Search className="h-4 w-4 shrink-0 text-zinc-400" />
+            <input
+              type="text"
+              value={globalSearch}
+              onChange={(e) => handleGlobalSearchChange(e.target.value)}
+              placeholder="Cari Nama, NIK, No. KK, Dusun..."
+              className="w-full bg-transparent text-sm font-medium text-[#141416] placeholder:text-zinc-400 focus:outline-none"
             />
+            {globalSearch && (
+              <button
+                type="button"
+                onClick={() => setGlobalSearch('')}
+                className="rounded-full bg-zinc-200/80 p-1 text-zinc-600"
+                title="Hapus pencarian"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* CLEAN SEGMENTED PILL TABS */}
+          <nav className="mt-2.5 grid grid-cols-3 gap-1 rounded-2xl bg-[#EFEFF2] p-1">
             <TabButton
               active={activeTab === 'list'}
               onClick={() => setActiveTab('list')}
-              icon={<ClipboardList className="h-4 w-4" />}
-              label="Pantauan Data"
+              icon={<ClipboardList className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
+              label="Antrean"
+            />
+            <TabButton
+              active={activeTab === 'input'}
+              onClick={() => setActiveTab('input')}
+              icon={<Camera className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
+              label="Input Warga"
             />
             <TabButton
               active={activeTab === 'setup'}
               onClick={() => setActiveTab('setup')}
-              icon={<Settings className="h-4 w-4" />}
-              label="Panduan & Sheet"
+              icon={<Settings className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
+              label="Koneksi"
             />
           </nav>
         </div>
       </header>
 
-      {/* BODY */}
-      <main className="mx-auto max-w-5xl px-3 pt-4 sm:px-6 sm:pt-6">
-        {!managerName.trim() && activeTab === 'input' && (
-          <div className="mb-4 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs text-blue-900 sm:text-sm">
-            Tip tim KDKMP: Isi dulu <strong>Nama Manager Anda</strong> di kotak pojok kanan atas agar setiap data yang Anda masukkan tercatat otomatis atas nama Anda.
-          </div>
-        )}
-
-        {activeTab === 'input' && (
-          <ScanAndInputForm
-            health={health}
-            managerName={managerName}
-            editingRecord={editingRecord}
-            onCancelEdit={() => setEditingRecord(null)}
-            onSavedSuccess={() => {
-              setEditingRecord(null);
-              setRefreshSignal((n) => n + 1);
-            }}
-          />
-        )}
-
+      {/* MAIN CONTENT */}
+      <main className="mx-auto w-full max-w-4xl flex-1 px-3.5 pt-4 sm:px-6 sm:pt-6">
         {activeTab === 'list' && (
           <WaitingListPanel
             health={health}
             refreshSignal={refreshSignal}
+            globalSearch={globalSearch}
+            onClearSearch={() => setGlobalSearch('')}
+            onGoInput={() => {
+              setEditingRecord(null);
+              setActiveTab('input');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             onEditRecord={(record) => {
               setEditingRecord(record);
               setActiveTab('input');
@@ -179,10 +203,26 @@ export function AppWorkspace({ health, codeGsContent }: AppWorkspaceProps) {
           />
         )}
 
+        {activeTab === 'input' && (
+          <ScanAndInputForm
+            health={health}
+            editingRecord={editingRecord}
+            onCancelEdit={() => setEditingRecord(null)}
+            onSavedSuccess={() => {
+              setEditingRecord(null);
+              setRefreshSignal((n) => n + 1);
+            }}
+          />
+        )}
+
         {activeTab === 'setup' && (
           <SetupGuidePanel health={health} codeGsContent={codeGsContent} />
         )}
       </main>
+
+      <footer className="mt-8 border-t border-black/[0.05] bg-white/60 py-4 text-center text-[11px] text-zinc-400">
+        <span className="font-semibold text-zinc-600">{health.kopdes_name}</span> • Waiting List Gas LPG
+      </footer>
     </div>
   );
 }
@@ -202,10 +242,10 @@ function TabButton({
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition sm:text-sm ${
+      className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-bold transition-all active:scale-[0.98] sm:text-sm ${
         active
-          ? 'bg-white text-red-700 shadow-xs'
-          : 'text-slate-600 hover:text-slate-900'
+          ? 'bg-white text-[#CC2331] shadow-[0_1px_3px_rgba(16,24,40,0.08)]'
+          : 'text-zinc-500 hover:text-[#141416]'
       }`}
     >
       {icon}

@@ -2,21 +2,22 @@
  * Google Apps Script Web App — Database Waiting List Gas LPG
  * Kopdes Merah Putih Desa Pakem
  *
- * Cara Pasang:
- * 1. Buka Google Spreadsheet baru / target Anda.
- * 2. Klik menu: Ekstensi (Extensions) -> Apps Script.
- * 3. Hapus kode bawaan, tempel seluruh isi file ini.
- * 4. (Opsional) Jika ingin menyimpan foto KTP/KK ke Google Drive, isi DRIVE_FOLDER_ID.
- *    Jika dikosongkan (''), aplikasi hanya menyimpan data teks ke Spreadsheet.
- * 5. Samakan SECRET_TOKEN dengan GAS_SECRET_TOKEN di Vercel / .env.local.
- * 6. Klik Terapkan (Deploy) -> Deployment Baru (New deployment) -> Web app:
+ * Cara Pasang / Update:
+ * 1. Buka Google Spreadsheet Anda -> menu Ekstensi (Extensions) -> Apps Script.
+ * 2. Hapus kode bawaan, tempel seluruh isi file ini.
+ * 3. (Opsional) Jika ingin folder Drive tertentu, isi DRIVE_FOLDER_ID.
+ *    Jika dikosongkan (''), script OTOMATIS membuat 1 folder Drive bernama
+ *    "Arsip Foto KTP KK - <Nama Spreadsheet>" dan menyimpan link + preview foto ke Sheet!
+ * 4. Samakan SECRET_TOKEN dengan GAS_SECRET_TOKEN di Vercel / .env.local.
+ * 5. Klik Terapkan (Deploy) -> Deployment Baru / Manage deployments -> Edit -> New version -> Deploy:
  *    - Execute as: Me (Email Anda)
  *    - Who has access: Anyone (Siapa saja)
- * 7. Salin URL Web App (.../exec) ke GAS_WEBAPP_URL di Vercel / .env.local.
+ * 6. Salin URL Web App (.../exec) ke GAS_WEBAPP_URL di Vercel / .env.local.
  */
 
 var SECRET_TOKEN = 'kopdes-pakem-2026';
-var DRIVE_FOLDER_ID = ''; // Opsional: ID folder Google Drive untuk arsip foto KTP & KK
+var DRIVE_FOLDER_ID = ''; // Kosongkan agar otomatis membuat folder arsip di Google Drive Anda
+var SAVE_PHOTOS_ENABLED = true;
 var SHEET_WAITING_LIST = 'Waiting_List';
 var SHEET_ANGGOTA_KK = 'Anggota_KK';
 
@@ -56,7 +57,9 @@ var WAITING_HEADERS = [
   'Link Foto KK',
   'Sumber Baca',
   'Catatan',
-  'Terakhir Update'
+  'Terakhir Update',
+  'Preview Foto KTP',
+  'Preview Foto KK'
 ];
 
 var ANGGOTA_HEADERS = [
@@ -107,20 +110,15 @@ function handleRequest(payload) {
 
     if (action === 'ping') {
       var sheets = ensureSheets();
-      var driveOk = false;
-      var driveName = '';
-      if (DRIVE_FOLDER_ID) {
-        var folder = DriveApp.getFolderById(DRIVE_FOLDER_ID);
-        driveOk = true;
-        driveName = folder.getName();
-      }
+      var folder = SAVE_PHOTOS_ENABLED ? getOrCreatePhotoFolder(sheets.ss) : null;
       return jsonResponse({
         ok: true,
-        message: 'Terhubung ke Google Spreadsheet "' + sheets.ss.getName() + '".',
+        message: 'Terhubung ke Google Spreadsheet "' + sheets.ss.getName() + '"' + (folder ? ' & Folder Drive "' + folder.getName() + '"' : '') + '.',
         spreadsheet_name: sheets.ss.getName(),
         spreadsheet_url: sheets.ss.getUrl(),
-        drive_enabled: driveOk,
-        drive_folder_name: driveName,
+        drive_enabled: Boolean(folder),
+        drive_folder_name: folder ? folder.getName() : '',
+        drive_folder_url: folder ? folder.getUrl() : '',
         total_rows: Math.max(0, sheets.waiting.getLastRow() - 1)
       });
     }
@@ -169,6 +167,47 @@ function withLock(fn) {
   }
 }
 
+function getOrCreatePhotoFolder(ss) {
+  if (!SAVE_PHOTOS_ENABLED) return null;
+
+  if (DRIVE_FOLDER_ID) {
+    return DriveApp.getFolderById(DRIVE_FOLDER_ID);
+  }
+
+  var props = PropertiesService.getScriptProperties();
+  var cachedId = props.getProperty('AUTO_DRIVE_FOLDER_ID');
+  if (cachedId) {
+    try {
+      var existing = DriveApp.getFolderById(cachedId);
+      if (existing && !existing.isTrashed()) {
+        return existing;
+      }
+    } catch (e) {
+      // Folder deleted or inaccessible, recreate below
+    }
+  }
+
+  var folderName = 'Arsip Foto KTP KK - ' + ss.getName();
+  var parentFolder = null;
+  try {
+    var ssFile = DriveApp.getFileById(ss.getId());
+    var parents = ssFile.getParents();
+    if (parents.hasNext()) {
+      parentFolder = parents.next();
+    }
+  } catch (e) {
+    parentFolder = null;
+  }
+
+  var iter = parentFolder ? parentFolder.getFoldersByName(folderName) : DriveApp.getFoldersByName(folderName);
+  var folder = iter.hasNext()
+    ? iter.next()
+    : (parentFolder ? parentFolder.createFolder(folderName) : DriveApp.createFolder(folderName));
+
+  props.setProperty('AUTO_DRIVE_FOLDER_ID', folder.getId());
+  return folder;
+}
+
 function ensureSheets() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var waiting = ss.getSheetByName(SHEET_WAITING_LIST);
@@ -189,20 +228,30 @@ function ensureSheets() {
 function initHeaderRow(sheet, headers, textColumns) {
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(headers);
-    var headerRange = sheet.getRange(1, 1, 1, headers.length);
-    headerRange
-      .setBackground('#991B1B')
-      .setFontColor('#FFFFFF')
-      .setFontWeight('bold')
-      .setHorizontalAlignment('center')
-      .setVerticalAlignment('middle');
+    styleHeaderRange(sheet.getRange(1, 1, 1, headers.length));
     sheet.setFrozenRows(1);
     sheet.setRowHeight(1, 30);
 
     for (var i = 0; i < textColumns.length; i++) {
       sheet.getRange(1, textColumns[i], 5000, 1).setNumberFormat('@');
     }
+  } else if (sheet.getLastColumn() < headers.length) {
+    var oldCols = sheet.getLastColumn();
+    var addedCount = headers.length - oldCols;
+    var extraHeaders = headers.slice(oldCols);
+    var extraRange = sheet.getRange(1, oldCols + 1, 1, addedCount);
+    extraRange.setValues([extraHeaders]);
+    styleHeaderRange(extraRange);
   }
+}
+
+function styleHeaderRange(range) {
+  range
+    .setBackground('#991B1B')
+    .setFontColor('#FFFFFF')
+    .setFontWeight('bold')
+    .setHorizontalAlignment('center')
+    .setVerticalAlignment('middle');
 }
 
 function listAllData() {
@@ -281,7 +330,7 @@ function listAllData() {
   return {
     ok: true,
     spreadsheet_url: sheets.ss.getUrl(),
-    drive_enabled: Boolean(DRIVE_FOLDER_ID),
+    drive_enabled: SAVE_PHOTOS_ENABLED,
     items: items
   };
 }
@@ -368,6 +417,9 @@ function saveApplicant(payload) {
   var waitingRows = readSheetObjects(sheets.waiting);
 
   var existingRowNumber = -1;
+  var existingLinkKtp = '';
+  var existingLinkKk = '';
+
   for (var i = 0; i < waitingRows.length; i++) {
     var row = waitingRows[i];
     var rowCode = String(row['Kode Antrean'] || '');
@@ -377,6 +429,8 @@ function saveApplicant(payload) {
 
     if (editingCode && rowCode === editingCode) {
       existingRowNumber = row._rowNumber;
+      existingLinkKtp = String(row['Link Foto KTP'] || '');
+      existingLinkKk = String(row['Link Foto KK'] || '');
       continue;
     }
 
@@ -384,7 +438,7 @@ function saveApplicant(payload) {
       return {
         ok: false,
         code: 'DUPLICATE_NIK',
-        error: 'NIK ' + nik + ' sudah terdaftar atas nama ' + row['Nama Lengkap'] + ' (Kode ' + rowCode + (row['Petugas Input'] ? ', oleh ' + row['Petugas Input'] : '') + ').'
+        error: 'NIK ' + nik + ' sudah terdaftar atas nama ' + row['Nama Lengkap'] + ' (Kode ' + rowCode + ').'
       };
     }
 
@@ -400,17 +454,21 @@ function saveApplicant(payload) {
   var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd HH:mm:ss');
   var queueCode = editingCode || generateQueueCode(sheets.waiting);
 
-  var linkKtp = String(a.link_foto_ktp || '');
-  var linkKk = String(a.link_foto_kk || '');
+  var linkKtp = String(a.link_foto_ktp || existingLinkKtp || '');
+  var linkKk = String(a.link_foto_kk || existingLinkKk || '');
 
-  if (DRIVE_FOLDER_ID) {
+  var photoFolder = SAVE_PHOTOS_ENABLED ? getOrCreatePhotoFolder(sheets.ss) : null;
+  if (photoFolder) {
     if (payload.ktp_base64) {
-      linkKtp = uploadPhotoToDrive(payload.ktp_base64, queueCode + '_KTP_' + safeSlug(a.nama_lengkap) + '.jpg');
+      linkKtp = uploadPhotoToDrive(photoFolder, payload.ktp_base64, queueCode + '_KTP_' + safeSlug(a.nama_lengkap) + '.jpg');
     }
     if (payload.kk_base64) {
-      linkKk = uploadPhotoToDrive(payload.kk_base64, queueCode + '_KK_' + safeSlug(a.nama_lengkap) + '.jpg');
+      linkKk = uploadPhotoToDrive(photoFolder, payload.kk_base64, queueCode + '_KK_' + safeSlug(a.nama_lengkap) + '.jpg');
     }
   }
+
+  var previewKtpFormula = buildSheetImageFormula(linkKtp);
+  var previewKkFormula = buildSheetImageFormula(linkKk);
 
   var registeredAt = (existingRowNumber > 0 && a.registered_at) ? String(a.registered_at) : nowStr;
 
@@ -450,18 +508,25 @@ function saveApplicant(payload) {
     linkKk,
     String(a.ocr_source || 'manual'),
     String(a.catatan || ''),
-    nowStr
+    nowStr,
+    previewKtpFormula,
+    previewKkFormula
   ];
 
   var targetRow = existingRowNumber > 0 ? existingRowNumber : sheets.waiting.getLastRow() + 1;
   var range = sheets.waiting.getRange(targetRow, 1, 1, rowValues.length);
-  // Enforce text format on numeric-looking IDs before setting values
   sheets.waiting.getRange(targetRow, 5).setNumberFormat('@');
   sheets.waiting.getRange(targetRow, 7).setNumberFormat('@');
   sheets.waiting.getRange(targetRow, 15).setNumberFormat('@');
   sheets.waiting.getRange(targetRow, 16).setNumberFormat('@');
   sheets.waiting.getRange(targetRow, 27).setNumberFormat('@');
   range.setValues([rowValues]);
+
+  if (previewKtpFormula || previewKkFormula) {
+    sheets.waiting.setRowHeight(targetRow, 80);
+    sheets.waiting.setColumnWidth(37, 130);
+    sheets.waiting.setColumnWidth(38, 130);
+  }
 
   // Replace Anggota_KK rows for this queueCode
   deleteRowsByQueueCode(sheets.anggota, queueCode);
@@ -570,7 +635,7 @@ function generateQueueCode(sheet) {
   return prefix + nextStr;
 }
 
-function uploadPhotoToDrive(dataUrlOrBase64, fileName) {
+function uploadPhotoToDrive(folder, dataUrlOrBase64, fileName) {
   var base64 = dataUrlOrBase64;
   var mime = 'image/jpeg';
   var match = String(dataUrlOrBase64).match(/^data:([^;]+);base64,(.+)$/);
@@ -580,9 +645,20 @@ function uploadPhotoToDrive(dataUrlOrBase64, fileName) {
   }
   var bytes = Utilities.base64Decode(base64);
   var blob = Utilities.newBlob(bytes, mime, fileName);
-  var folder = DriveApp.getFolderById(DRIVE_FOLDER_ID);
   var file = folder.createFile(blob);
+  try {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (err) {
+    // Tetap kembalikan URL file jika kebijakan org membatasi sharing publik
+  }
   return file.getUrl();
+}
+
+function buildSheetImageFormula(driveUrl) {
+  if (!driveUrl) return '';
+  var match = String(driveUrl).match(/\/d\/([a-zA-Z0-9_-]+)/) || String(driveUrl).match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (!match || !match[1]) return '';
+  return '=IMAGE("https://drive.google.com/uc?export=view&id=' + match[1] + '")';
 }
 
 function readSheetObjects(sheet) {

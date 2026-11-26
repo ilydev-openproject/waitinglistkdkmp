@@ -3,22 +3,42 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Clock,
   ExternalLink,
   Eye,
+  Flame,
+  IdCard,
+  Layers,
   Loader2,
+  MapPin,
   Pencil,
+  Phone,
+  Plus,
   RefreshCw,
-  Search,
+  ShieldCheck,
   Trash2,
   Users,
   X,
+  PackageCheck,
 } from 'lucide-react';
 import type { ApplicantRecord, HealthStatus, QueueStatus } from '@/lib/types';
 import { QUEUE_STATUSES } from '@/lib/validators';
+import { BoxSelect, type BoxSelectOption } from './BoxSelect';
+
+const STATUS_SELECT_OPTIONS: BoxSelectOption<QueueStatus>[] = [
+  { value: 'MENUNGGU', label: 'MENUNGGU', dotClass: 'bg-amber-500' },
+  { value: 'TERVERIFIKASI', label: 'TERVERIFIKASI', dotClass: 'bg-blue-500' },
+  { value: 'DIHUBUNGI', label: 'DIHUBUNGI', dotClass: 'bg-purple-500' },
+  { value: 'SUDAH AMBIL', label: 'SUDAH AMBIL', dotClass: 'bg-emerald-500' },
+  { value: 'DITOLAK', label: 'DITOLAK', dotClass: 'bg-[#CC2331]' },
+];
 
 interface WaitingListPanelProps {
   health: HealthStatus;
   refreshSignal: number;
+  globalSearch: string;
+  onClearSearch: () => void;
+  onGoInput: () => void;
   onEditRecord: (record: ApplicantRecord) => void;
   onGoSetup: () => void;
 }
@@ -26,21 +46,38 @@ interface WaitingListPanelProps {
 function statusBadgeStyle(status: string): string {
   switch (status) {
     case 'TERVERIFIKASI':
-      return 'bg-blue-100 text-blue-800 border-blue-200';
+      return 'bg-blue-50 text-blue-700 ring-blue-200';
     case 'DIHUBUNGI':
-      return 'bg-purple-100 text-purple-800 border-purple-200';
+      return 'bg-purple-50 text-purple-700 ring-purple-200';
     case 'SUDAH AMBIL':
-      return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+      return 'bg-emerald-50 text-emerald-700 ring-emerald-200';
     case 'DITOLAK':
-      return 'bg-red-100 text-red-800 border-red-200';
+      return 'bg-red-50 text-[#CC2331] ring-red-200';
     default:
-      return 'bg-amber-100 text-amber-800 border-amber-200';
+      return 'bg-amber-50 text-amber-800 ring-amber-200';
   }
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function getDriveThumbnailUrl(driveUrl: string): string {
+  const match =
+    driveUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) || driveUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (!match?.[1]) return '';
+  return `https://drive.google.com/thumbnail?id=${match[1]}&sz=w1000`;
 }
 
 export function WaitingListPanel({
   health,
   refreshSignal,
+  globalSearch,
+  onClearSearch,
+  onGoInput,
   onEditRecord,
   onGoSetup,
 }: WaitingListPanelProps) {
@@ -48,10 +85,7 @@ export function WaitingListPanel({
   const [sheetUrl, setSheetUrl] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
-  const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const [officerFilter, setOfficerFilter] = useState('');
 
   const [busyCode, setBusyCode] = useState<string | null>(null);
   const [detailRecord, setDetailRecord] = useState<ApplicantRecord | null>(null);
@@ -80,38 +114,28 @@ export function WaitingListPanel({
   }, [loadData, refreshSignal]);
 
   const stats = useMemo(() => {
-    const officersMap = new Map<string, number>();
-    let menunggu = 0;
-    let terverifikasi = 0;
-    let sudahAmbil = 0;
-
+    const counts: Record<string, number> = {
+      MENUNGGU: 0,
+      TERVERIFIKASI: 0,
+      DIHUBUNGI: 0,
+      'SUDAH AMBIL': 0,
+      DITOLAK: 0,
+    };
     for (const item of items) {
-      if (item.status_antrean === 'MENUNGGU') menunggu++;
-      if (item.status_antrean === 'TERVERIFIKASI') terverifikasi++;
-      if (item.status_antrean === 'SUDAH AMBIL') sudahAmbil++;
-
-      const officer = (item.input_by || '(Tanpa Nama)').trim();
-      officersMap.set(officer, (officersMap.get(officer) || 0) + 1);
+      if (counts[item.status_antrean] !== undefined) {
+        counts[item.status_antrean]++;
+      }
     }
-
-    const officers = Array.from(officersMap.entries())
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count);
-
     return {
       total: items.length,
-      menunggu,
-      terverifikasi,
-      sudahAmbil,
-      officers,
+      counts,
     };
   }, [items]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = globalSearch.trim().toLowerCase();
     return items.filter((item) => {
       if (statusFilter && item.status_antrean !== statusFilter) return false;
-      if (officerFilter && (item.input_by || '(Tanpa Nama)') !== officerFilter) return false;
       if (!q) return true;
       return (
         item.nama_lengkap.toLowerCase().includes(q) ||
@@ -120,11 +144,10 @@ export function WaitingListPanel({
         (item.queue_code || '').toLowerCase().includes(q) ||
         item.dusun.toLowerCase().includes(q) ||
         item.alamat.toLowerCase().includes(q) ||
-        item.no_hp.includes(q) ||
-        item.input_by.toLowerCase().includes(q)
+        item.no_hp.includes(q)
       );
     });
-  }, [items, search, statusFilter, officerFilter]);
+  }, [items, globalSearch, statusFilter]);
 
   const handleStatusChange = async (queueCode: string, nextStatus: QueueStatus) => {
     setBusyCode(queueCode);
@@ -178,355 +201,438 @@ export function WaitingListPanel({
 
   if (!health.sheet_configured) {
     return (
-      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center">
-        <AlertCircle className="mx-auto h-10 w-10 text-amber-600" />
-        <h3 className="mt-2 text-base font-bold text-amber-950">
+      <div className="kdkmp-card p-8 text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FDF2F3] text-[#CC2331]">
+          <AlertCircle className="h-6 w-6" />
+        </div>
+        <h3 className="mt-3 text-base font-extrabold text-[#141416]">
           Google Spreadsheet Belum Terhubung
         </h3>
-        <p className="mx-auto mt-1 max-w-md text-sm text-amber-800">
-          Pasang script `Code.gs` di Google Spreadsheet Anda dan atur `GAS_WEBAPP_URL` terlebih dahulu agar data antrean dapat tampil di sini.
+        <p className="mx-auto mt-1 max-w-md text-sm text-zinc-500">
+          Buka tab Koneksi untuk menempel script Code.gs dan mengatur GAS_WEBAPP_URL.
         </p>
         <button
           type="button"
           onClick={onGoSetup}
-          className="mt-4 rounded-xl bg-red-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-red-800"
+          className="mt-4 rounded-xl bg-[#CC2331] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#B01B27] active:scale-[0.98]"
         >
-          Buka Panduan & Koneksi
+          Buka Tab Koneksi
         </button>
       </div>
     );
   }
 
   return (
-    <div className="space-y-4 pb-10">
-      {/* KPI CARDS */}
+    <div className="space-y-4 pb-24 sm:pb-10">
+      {/* INTERACTIVE 2x2 MOBILE / 4-COL DESKTOP KPI CARDS (NO TRUNCATION!) */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatCard label="Total Antrean" value={stats.total} tone="slate" />
-        <StatCard label="Menunggu" value={stats.menunggu} tone="amber" />
-        <StatCard label="Terverifikasi" value={stats.terverifikasi} tone="blue" />
-        <StatCard label="Sudah Ambil" value={stats.sudahAmbil} tone="emerald" />
+        <StatCard
+          label="Total Antrean"
+          value={stats.total}
+          active={statusFilter === ''}
+          onClick={() => setStatusFilter('')}
+          icon={<Layers className="h-4 w-4 text-[#CC2331]" />}
+          iconBg="bg-[#FDF2F3]"
+        />
+        <StatCard
+          label="Menunggu"
+          value={stats.counts['MENUNGGU']}
+          active={statusFilter === 'MENUNGGU'}
+          onClick={() => setStatusFilter(statusFilter === 'MENUNGGU' ? '' : 'MENUNGGU')}
+          icon={<Clock className="h-4 w-4 text-amber-600" />}
+          iconBg="bg-amber-50"
+        />
+        <StatCard
+          label="Terverifikasi"
+          value={stats.counts['TERVERIFIKASI']}
+          active={statusFilter === 'TERVERIFIKASI'}
+          onClick={() =>
+            setStatusFilter(statusFilter === 'TERVERIFIKASI' ? '' : 'TERVERIFIKASI')
+          }
+          icon={<ShieldCheck className="h-4 w-4 text-blue-600" />}
+          iconBg="bg-blue-50"
+        />
+        <StatCard
+          label="Sudah Ambil"
+          value={stats.counts['SUDAH AMBIL']}
+          active={statusFilter === 'SUDAH AMBIL'}
+          onClick={() => setStatusFilter(statusFilter === 'SUDAH AMBIL' ? '' : 'SUDAH AMBIL')}
+          icon={<PackageCheck className="h-4 w-4 text-emerald-600" />}
+          iconBg="bg-emerald-50"
+        />
       </div>
 
-      {/* MANAGER CONTRIBUTION */}
-      {stats.officers.length > 0 && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
-          <div className="mb-2 flex items-center justify-between">
-            <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-600">
-              <Users className="h-4 w-4 text-red-700" />
-              Kontribusi Input Tim Manager KDKMP
-            </h3>
-            {officerFilter && (
-              <button
-                type="button"
-                onClick={() => setOfficerFilter('')}
-                className="text-xs font-semibold text-red-700 hover:underline"
-              >
-                Reset Filter Petugas
-              </button>
+      {/* FILTER & ACTIONS CARD */}
+      <div className="kdkmp-card space-y-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="text-xs font-medium text-zinc-600">
+            {globalSearch.trim() ? (
+              <span>
+                Hasil pencarian <strong className="text-[#141416]">"{globalSearch}"</strong> (
+                {filtered.length} warga){' '}
+                <button
+                  type="button"
+                  onClick={onClearSearch}
+                  className="ml-1 font-bold text-[#CC2331] hover:underline"
+                >
+                  Reset
+                </button>
+              </span>
+            ) : (
+              <span>
+                Menampilkan{' '}
+                <strong className="tabular-nums text-[#141416]">{filtered.length}</strong> warga
+              </span>
             )}
           </div>
-          <div className="flex flex-wrap gap-2">
-            {stats.officers.map((o) => {
-              const active = officerFilter === o.name;
-              return (
-                <button
-                  key={o.name}
-                  type="button"
-                  onClick={() => setOfficerFilter(active ? '' : o.name)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                    active
-                      ? 'border-red-600 bg-red-700 text-white'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <span>{o.name}</span>
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
-                      active ? 'bg-white/20 text-white' : 'bg-white text-slate-900'
-                    }`}
-                  >
-                    {o.count}
-                  </span>
-                </button>
-              );
-            })}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onGoInput}
+              className="hidden items-center gap-1.5 rounded-xl bg-[#CC2331] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#B01B27] active:scale-[0.98] sm:inline-flex"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Input Warga
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={loadData}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-bold text-[#141416] transition hover:bg-zinc-50 active:scale-[0.98]"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+            {sheetUrl && (
+              <a
+                href={sheetUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 active:scale-[0.98]"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>Buka Sheet</span>
+              </a>
+            )}
           </div>
         </div>
-      )}
 
-      {/* TOOLBAR */}
-      <div className="flex flex-col gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari NIK, Nama, No. KK, Dusun, Kode Antrean..."
-            className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-3 text-base sm:text-sm focus:border-red-600 focus:outline-none"
-          />
-        </div>
-
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base sm:text-sm focus:border-red-600 focus:outline-none"
-        >
-          <option value="">Semua Status</option>
-          {QUEUE_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
-
-        <div className="flex items-center gap-2">
+        {/* SWIPEABLE STATUS FILTER CHIPS */}
+        <div className="no-scrollbar flex gap-2 overflow-x-auto pt-0.5">
           <button
             type="button"
-            disabled={loading}
-            onClick={loadData}
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 sm:flex-none sm:text-sm"
+            onClick={() => setStatusFilter('')}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition active:scale-[0.97] ${
+              statusFilter === ''
+                ? 'bg-[#141416] text-white'
+                : 'bg-[#F5F5F7] text-zinc-600 hover:bg-zinc-200/70'
+            }`}
           >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
+            <span>Semua</span>
+            <span className="tabular-nums opacity-75">{stats.total}</span>
           </button>
-          {sheetUrl && (
-            <a
-              href={sheetUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 sm:flex-none sm:text-sm"
-            >
-              <ExternalLink className="h-4 w-4" />
-              Buka Sheet
-            </a>
-          )}
+          {QUEUE_STATUSES.map((s) => {
+            const active = statusFilter === s;
+            return (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setStatusFilter(active ? '' : s)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition active:scale-[0.97] ${
+                  active
+                    ? 'bg-[#CC2331] text-white'
+                    : 'bg-[#F5F5F7] text-zinc-600 hover:bg-zinc-200/70'
+                }`}
+              >
+                <span>{s}</span>
+                <span className="tabular-nums opacity-75">{stats.counts[s] ?? 0}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           {error}
         </div>
       )}
 
-      {/* LIST */}
+      {/* CITIZEN LIST */}
       {loading && items.length === 0 ? (
-        <div className="flex items-center justify-center rounded-2xl border border-slate-200 bg-white p-12 text-sm text-slate-500">
-          <Loader2 className="mr-2 h-5 w-5 animate-spin text-red-700" />
-          Memuat data dari Google Spreadsheet...
+        <div className="kdkmp-card flex items-center justify-center p-12 text-sm text-zinc-500">
+          <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#CC2331]" />
+          Memuat data antrean...
         </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-          Tidak ada data warga yang sesuai filter.
+        <div className="kdkmp-card p-10 text-center">
+          <p className="text-sm font-semibold text-zinc-500">Belum ada data warga yang cocok.</p>
+          <button
+            type="button"
+            onClick={onGoInput}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#CC2331] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#B01B27]"
+          >
+            <Plus className="h-4 w-4" />
+            Tambah Warga Pertama
+          </button>
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           {filtered.map((item) => {
             const isBusy = busyCode === item.queue_code;
             return (
-              <div
+              <article
                 key={item.queue_code || item.nik}
-                className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs transition hover:border-slate-300"
+                className="kdkmp-card overflow-visible p-4 transition hover:border-zinc-300/80"
               >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-slate-800">
+                {/* TOP HEADER: AVATAR + FULL NAME + CODE + STATUS */}
+                <div className="flex items-start gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setDetailRecord(item)}
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FDF2F3] text-xs font-extrabold text-[#CC2331] ring-1 ring-[#CC2331]/15 transition active:scale-[0.95]"
+                    title="Lihat detail warga"
+                  >
+                    {getInitials(item.nama_lengkap)}
+                  </button>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-lg bg-[#F5F5F7] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#141416]">
                         {item.queue_code}
                       </span>
                       <span
-                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusBadgeStyle(
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ring-1 ${statusBadgeStyle(
                           item.status_antrean
                         )}`}
                       >
                         {item.status_antrean}
                       </span>
-                      {item.input_by && (
-                        <span className="text-[11px] font-medium text-slate-500">
-                          oleh <strong>{item.input_by}</strong>
-                        </span>
-                      )}
                     </div>
 
-                    <h3 className="text-base font-extrabold text-slate-900">
+                    <h3 className="mt-1.5 break-words text-base font-extrabold leading-snug text-[#141416]">
                       {item.nama_lengkap}
                     </h3>
+                  </div>
+                </div>
 
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
-                      <span className="font-mono">NIK: {item.nik}</span>
-                      {item.no_kk && <span className="font-mono">KK: {item.no_kk}</span>}
-                      <span>
-                        {item.dusun ? `Dusun ${item.dusun}, ` : ''}
-                        RT {item.rt || '-'} / RW {item.rw || '-'}
-                      </span>
-                      <span>
-                        {item.jenis_tabung} ({item.jumlah_tabung}x)
-                      </span>
-                      {item.no_hp && <span>HP: {item.no_hp}</span>}
-                    </div>
+                {/* SPACIOUS INTERACTIVE METADATA GRID (WITH LUCIDE ICONS, FULL TEXT) */}
+                <div className="mt-3 grid grid-cols-1 gap-2 rounded-2xl bg-[#F8F8FA] p-3 text-xs text-zinc-600 sm:grid-cols-2">
+                  <div className="flex items-center gap-2">
+                    <IdCard className="h-4 w-4 shrink-0 text-zinc-400" />
+                    <span className="font-mono font-semibold tabular-nums text-[#141416]">
+                      NIK: {item.nik}
+                    </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
+                  {item.no_kk && (
+                    <div className="flex items-center gap-2">
+                      <Users className="h-4 w-4 shrink-0 text-zinc-400" />
+                      <span className="font-mono font-medium tabular-nums">
+                        KK: {item.no_kk}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="flex items-start gap-2">
+                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
+                    <span className="break-words">
+                      {item.dusun ? `Dusun ${item.dusun}, ` : ''}
+                      RT {item.rt || '-'} / RW {item.rw || '-'}
+                      {item.alamat && !item.dusun ? ` • ${item.alamat}` : ''}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Flame className="h-4 w-4 shrink-0 text-[#CC2331]" />
+                    <span className="font-semibold text-[#141416]">
+                      {item.jenis_tabung} ({item.jumlah_tabung} tabung)
+                    </span>
+                  </div>
+
+                  {item.no_hp && (
+                    <div className="flex items-center gap-2">
+                      <Phone className="h-4 w-4 shrink-0 text-emerald-600" />
+                      <a
+                        href={`tel:${item.no_hp}`}
+                        className="font-mono font-semibold text-emerald-700 underline-offset-2 hover:underline"
+                      >
+                        {item.no_hp}
+                      </a>
+                    </div>
+                  )}
+                </div>
+
+                {/* INTERACTIVE ACTION FOOTER (SPACIOUS ON MOBILE, ZERO HIDDEN TEXT) */}
+                <div className="mt-3 flex flex-col gap-2 border-t border-zinc-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="w-full sm:w-48">
+                    <BoxSelect
+                      compact
+                      align="left"
                       disabled={isBusy}
                       value={item.status_antrean}
-                      onChange={(e) =>
-                        item.queue_code &&
-                        handleStatusChange(item.queue_code, e.target.value as QueueStatus)
+                      options={STATUS_SELECT_OPTIONS}
+                      onChange={(val) =>
+                        item.queue_code && handleStatusChange(item.queue_code, val)
                       }
-                      className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 focus:border-red-600 focus:outline-none"
-                    >
-                      {QUEUE_STATUSES.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
+                    />
+                  </div>
 
+                  <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center">
                     <button
                       type="button"
                       onClick={() => setDetailRecord(item)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-bold text-[#141416] transition hover:bg-zinc-50 active:scale-[0.97]"
                     >
-                      <Eye className="h-3.5 w-3.5" />
-                      Detail
+                      <Eye className="h-4 w-4 text-zinc-500" />
+                      <span>Detail</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => onEditRecord(item)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 text-xs font-bold text-[#141416] transition hover:bg-zinc-50 active:scale-[0.97]"
                     >
-                      <Pencil className="h-3.5 w-3.5" />
-                      Edit
+                      <Pencil className="h-4 w-4 text-[#CC2331]" />
+                      <span>Edit</span>
                     </button>
 
                     <button
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleDelete(item)}
-                      className="inline-flex items-center justify-center rounded-xl border border-red-200 bg-white p-2 text-red-600 hover:bg-red-50 disabled:opacity-50"
-                      title="Hapus baris"
+                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50/50 px-3 text-xs font-bold text-red-700 transition hover:bg-red-100 active:scale-[0.97] disabled:opacity-40"
                     >
                       <Trash2 className="h-4 w-4" />
+                      <span>Hapus</span>
                     </button>
                   </div>
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
       )}
 
-      {/* DETAIL MODAL */}
+      {/* MOBILE FLOATING ACTION BUTTON (+ INPUT) */}
+      <button
+        type="button"
+        onClick={onGoInput}
+        className="fixed bottom-5 right-4 z-30 inline-flex items-center gap-2 rounded-2xl bg-[#CC2331] px-4 py-3.5 text-sm font-extrabold text-white shadow-[0_8px_24px_rgba(204,35,49,0.35)] transition active:scale-[0.96] sm:hidden"
+      >
+        <Plus className="h-5 w-5" />
+        <span>Input Warga</span>
+      </button>
+
+      {/* IOS-STYLE BOTTOM SHEET DETAIL MODAL */}
       {detailRecord && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 backdrop-blur-xs sm:items-center sm:p-4"
           onClick={() => setDetailRecord(null)}
         >
           <div
-            className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl"
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-t-[28px] bg-[#F5F5F7] p-5 shadow-2xl sm:rounded-3xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-4 flex items-start justify-between border-b border-slate-200 pb-3">
+            <div className="mx-auto mb-3.5 h-1.5 w-10 rounded-full bg-zinc-300 sm:hidden" />
+
+            <div className="mb-4 flex items-start justify-between gap-3">
               <div>
-                <span className="font-mono text-xs font-bold text-red-700">
+                <span className="inline-block rounded-md bg-white px-2.5 py-0.5 font-mono text-xs font-bold text-[#CC2331] shadow-2xs">
                   {detailRecord.queue_code}
                 </span>
-                <h3 className="text-lg font-extrabold text-slate-900">
+                <h3 className="mt-1.5 break-words text-lg font-extrabold tracking-tight text-[#141416]">
                   {detailRecord.nama_lengkap}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setDetailRecord(null)}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                className="rounded-full bg-white p-2 text-zinc-500 shadow-2xs hover:text-[#141416]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-              <DetailRow label="NIK" value={detailRecord.nik} mono />
-              <DetailRow label="No. KK" value={detailRecord.no_kk} mono />
-              <DetailRow label="Kepala Keluarga" value={detailRecord.nama_kepala_keluarga} />
-              <DetailRow label="Hubungan dlm KK" value={detailRecord.hubungan_pendaftar_kk} />
-              <DetailRow
+            {/* GROUPED INSET DETAIL LIST */}
+            <div className="divide-y divide-zinc-100 overflow-hidden rounded-2xl border border-black/[0.05] bg-white">
+              <DetailLine label="NIK" value={detailRecord.nik} mono />
+              <DetailLine label="No. KK" value={detailRecord.no_kk} mono />
+              <DetailLine label="Kepala Keluarga" value={detailRecord.nama_kepala_keluarga} />
+              <DetailLine label="Hubungan dlm KK" value={detailRecord.hubungan_pendaftar_kk} />
+              <DetailLine
                 label="Tempat / Tgl Lahir"
                 value={`${detailRecord.tempat_lahir || '-'}, ${detailRecord.tanggal_lahir || '-'}`}
               />
-              <DetailRow label="Jenis Kelamin" value={detailRecord.jenis_kelamin} />
-              <DetailRow label="Alamat" value={detailRecord.alamat} />
-              <DetailRow
+              <DetailLine label="Jenis Kelamin" value={detailRecord.jenis_kelamin} />
+              <DetailLine label="Alamat" value={detailRecord.alamat} />
+              <DetailLine
                 label="RT / RW / Dusun"
                 value={`RT ${detailRecord.rt || '-'} / RW ${detailRecord.rw || '-'} / ${detailRecord.dusun || '-'}`}
               />
-              <DetailRow
-                label="Desa / Kec"
+              <DetailLine
+                label="Desa / Kecamatan"
                 value={`${detailRecord.desa_kelurahan || '-'} / ${detailRecord.kecamatan || '-'}`}
               />
-              <DetailRow label="No. HP / WA" value={detailRecord.no_hp} />
-              <DetailRow
+              <DetailLine label="No. HP / WA" value={detailRecord.no_hp} />
+              <DetailLine
                 label="Kebutuhan LPG"
-                value={`${detailRecord.jenis_tabung} (${detailRecord.jumlah_tabung} tabung) — ${detailRecord.kategori_pengguna}`}
+                value={`${detailRecord.jenis_tabung} (${detailRecord.jumlah_tabung}x) • ${detailRecord.kategori_pengguna}`}
               />
-              <DetailRow label="Petugas Input" value={detailRecord.input_by} />
+              <DetailLine label="Catatan" value={detailRecord.catatan} />
             </div>
 
             {(detailRecord.link_foto_ktp || detailRecord.link_foto_kk) && (
-              <div className="mt-4 flex flex-wrap gap-2">
-                {detailRecord.link_foto_ktp && (
-                  <a
-                    href={detailRecord.link_foto_ktp}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-200"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    Lihat Foto KTP di Drive
-                  </a>
-                )}
-                {detailRecord.link_foto_kk && (
-                  <a
-                    href={detailRecord.link_foto_kk}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-200"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    Lihat Foto KK di Drive
-                  </a>
-                )}
+              <div className="mt-4">
+                <h4 className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  Arsip Foto Dokumen
+                </h4>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {detailRecord.link_foto_ktp && (
+                    <DrivePhotoPreviewCard
+                      label="Foto e-KTP"
+                      url={detailRecord.link_foto_ktp}
+                    />
+                  )}
+                  {detailRecord.link_foto_kk && (
+                    <DrivePhotoPreviewCard
+                      label="Foto Kartu Keluarga"
+                      url={detailRecord.link_foto_kk}
+                    />
+                  )}
+                </div>
               </div>
             )}
 
             <div className="mt-5">
-              <h4 className="mb-2 text-sm font-bold text-slate-900">
+              <h4 className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
                 Anggota Keluarga di KK ({detailRecord.anggota_keluarga?.length || 0})
               </h4>
               {(!detailRecord.anggota_keluarga || detailRecord.anggota_keluarga.length === 0) ? (
-                <p className="text-xs text-slate-500">Tidak ada rincian anggota KK.</p>
+                <div className="rounded-2xl bg-white p-4 text-center text-xs text-zinc-400">
+                  Tidak ada rincian anggota KK.
+                </div>
               ) : (
-                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <div className="overflow-x-auto rounded-2xl border border-black/[0.05] bg-white">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 text-slate-600">
+                    <thead className="bg-[#F8F8FA] text-zinc-500">
                       <tr>
-                        <th className="px-3 py-2">No</th>
-                        <th className="px-3 py-2">Nama</th>
-                        <th className="px-3 py-2">NIK</th>
-                        <th className="px-3 py-2">Hubungan</th>
-                        <th className="px-3 py-2">Pekerjaan</th>
+                        <th className="px-3 py-2.5">No</th>
+                        <th className="px-3 py-2.5">Nama</th>
+                        <th className="px-3 py-2.5">NIK</th>
+                        <th className="px-3 py-2.5">Hubungan</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-zinc-100">
                       {detailRecord.anggota_keluarga.map((m, i) => (
                         <tr key={i}>
-                          <td className="px-3 py-2">{m.no_urut || i + 1}</td>
-                          <td className="px-3 py-2 font-semibold">{m.nama_lengkap}</td>
-                          <td className="px-3 py-2 font-mono">{m.nik || '-'}</td>
-                          <td className="px-3 py-2">{m.hubungan_keluarga || '-'}</td>
-                          <td className="px-3 py-2">{m.jenis_pekerjaan || '-'}</td>
+                          <td className="px-3 py-2.5 text-zinc-500">{m.no_urut || i + 1}</td>
+                          <td className="px-3 py-2.5 font-semibold text-[#141416]">
+                            {m.nama_lengkap}
+                          </td>
+                          <td className="px-3 py-2.5 font-mono">{m.nik || '-'}</td>
+                          <td className="px-3 py-2.5 text-zinc-600">{m.hubungan_keluarga || '-'}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -544,33 +650,79 @@ export function WaitingListPanel({
 function StatCard({
   label,
   value,
-  tone,
+  active,
+  onClick,
+  icon,
+  iconBg,
 }: {
   label: string;
   value: number;
-  tone: 'slate' | 'amber' | 'blue' | 'emerald';
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  iconBg: string;
 }) {
-  const styles = {
-    slate: 'border-slate-200 bg-white text-slate-900',
-    amber: 'border-amber-200 bg-amber-50 text-amber-950',
-    blue: 'border-blue-200 bg-blue-50 text-blue-950',
-    emerald: 'border-emerald-200 bg-emerald-50 text-emerald-950',
-  };
   return (
-    <div className={`rounded-2xl border p-3.5 shadow-xs ${styles[tone]}`}>
-      <div className="text-xs font-semibold opacity-75">{label}</div>
-      <div className="mt-1 text-2xl font-extrabold">{value}</div>
+    <button
+      type="button"
+      onClick={onClick}
+      className={`kdkmp-card flex items-center justify-between gap-2 p-3.5 text-left transition active:scale-[0.97] ${
+        active ? 'ring-2 ring-[#CC2331] ring-offset-1' : 'hover:border-zinc-300'
+      }`}
+    >
+      <div className="min-w-0">
+        <div className="text-xs font-bold text-zinc-500">{label}</div>
+        <div className="mt-1 text-2xl font-extrabold tracking-tight tabular-nums text-[#141416]">
+          {value}
+        </div>
+      </div>
+      <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${iconBg}`}>
+        {icon}
+      </div>
+    </button>
+  );
+}
+
+function DetailLine({ label, value, mono }: { label: string; value?: string; mono?: boolean }) {
+  return (
+    <div className="flex items-start justify-between gap-4 px-4 py-2.5">
+      <span className="shrink-0 text-xs font-medium text-zinc-500">{label}</span>
+      <span
+        className={`break-words text-right text-xs font-semibold text-[#141416] sm:text-sm ${
+          mono ? 'font-mono tabular-nums' : ''
+        }`}
+      >
+        {value || '-'}
+      </span>
     </div>
   );
 }
 
-function DetailRow({ label, value, mono }: { label: string; value?: string; mono?: boolean }) {
+function DrivePhotoPreviewCard({ label, url }: { label: string; url: string }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const thumb = getDriveThumbnailUrl(url);
+
   return (
-    <div className="rounded-lg bg-slate-50 px-3 py-2">
-      <div className="text-[11px] font-semibold uppercase text-slate-500">{label}</div>
-      <div className={`mt-0.5 font-semibold text-slate-900 ${mono ? 'font-mono' : ''}`}>
-        {value || '-'}
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className="group overflow-hidden rounded-2xl border border-black/[0.06] bg-white shadow-2xs transition hover:border-zinc-300"
+    >
+      {thumb && !imgFailed ? (
+        <img
+          src={thumb}
+          alt={label}
+          onError={() => setImgFailed(true)}
+          className="h-36 w-full bg-zinc-50 object-contain p-1.5"
+        />
+      ) : null}
+      <div className="flex items-center justify-between border-t border-zinc-100 px-3 py-2 text-xs font-bold text-[#141416]">
+        <span>{label}</span>
+        <span className="inline-flex items-center gap-1 text-[#CC2331] group-hover:underline">
+          Buka Drive <ExternalLink className="h-3 w-3" />
+        </span>
       </div>
-    </div>
+    </a>
   );
 }

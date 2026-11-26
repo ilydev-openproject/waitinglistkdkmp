@@ -1,20 +1,24 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   Camera,
+  Check,
   CheckCircle2,
-  Cpu,
+  ChevronDown,
+  ChevronUp,
   Eraser,
   Expand,
-  Flame,
   FolderOpen,
   IdCard,
   Loader2,
+  Minus,
+  Plus,
   RotateCw,
   Save,
-  Sparkles,
   Trash2,
   Users,
   X,
@@ -30,11 +34,13 @@ import type {
   OcrExtractionResponse,
 } from '@/lib/types';
 import {
+  crossCheckKtpWithKk,
   LPG_TYPES,
   QUEUE_STATUSES,
   USER_CATEGORIES,
   validateNikInfo,
 } from '@/lib/validators';
+import { BoxSelect, type BoxSelectOption } from './BoxSelect';
 import { FamilyMembersTable } from './FamilyMembersTable';
 
 interface ImageSlot {
@@ -43,9 +49,11 @@ interface ImageSlot {
   prepared: PreparedImage;
 }
 
+type CardScanStatus = 'idle' | 'scanning' | 'done' | 'error';
+type FormPhase = 'ktp' | 'kk';
+
 interface ScanAndInputFormProps {
   health: HealthStatus;
-  managerName: string;
   editingRecord: ApplicantRecord | null;
   onCancelEdit: () => void;
   onSavedSuccess: () => void;
@@ -53,9 +61,17 @@ interface ScanAndInputFormProps {
 
 const DRAFT_STORAGE_KEY = 'kopdes_pakem_form_draft_v1';
 
-function makeEmptyRecord(defaults: HealthStatus['defaults'], managerName: string): ApplicantRecord {
+const STATUS_OPTIONS: BoxSelectOption<ApplicantRecord['status_antrean']>[] = [
+  { value: 'MENUNGGU', label: 'MENUNGGU', dotClass: 'bg-amber-500' },
+  { value: 'TERVERIFIKASI', label: 'TERVERIFIKASI', dotClass: 'bg-blue-500' },
+  { value: 'DIHUBUNGI', label: 'DIHUBUNGI', dotClass: 'bg-purple-500' },
+  { value: 'SUDAH AMBIL', label: 'SUDAH AMBIL', dotClass: 'bg-emerald-500' },
+  { value: 'DITOLAK', label: 'DITOLAK', dotClass: 'bg-[#CC2331]' },
+];
+
+function makeEmptyRecord(defaults: HealthStatus['defaults']): ApplicantRecord {
   return {
-    input_by: managerName,
+    input_by: '',
     status_antrean: 'MENUNGGU',
     nik: '',
     nama_lengkap: '',
@@ -103,21 +119,24 @@ function readAsDataUrl(file: File): Promise<string> {
 
 export function ScanAndInputForm({
   health,
-  managerName,
   editingRecord,
   onCancelEdit,
   onSavedSuccess,
 }: ScanAndInputFormProps) {
+  const [phase, setPhase] = useState<FormPhase>('ktp');
   const [form, setForm] = useState<ApplicantRecord>(() =>
-    makeEmptyRecord(health.defaults, managerName)
+    makeEmptyRecord(health.defaults)
   );
   const [ktpSlot, setKtpSlot] = useState<ImageSlot | null>(null);
   const [kkSlot, setKkSlot] = useState<ImageSlot | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
-  const [isScanning, setIsScanning] = useState(false);
-  const [scanMode, setScanMode] = useState<'ai' | 'local' | null>(null);
-  const [scanMessage, setScanMessage] = useState<string>('');
+  const [ktpScanStatus, setKtpScanStatus] = useState<CardScanStatus>('idle');
+  const [kkScanStatus, setKkScanStatus] = useState<CardScanStatus>('idle');
+  const [ktpScanNote, setKtpScanNote] = useState('');
+  const [kkScanNote, setKkScanNote] = useState('');
+
+  const [showFullKtpDetails, setShowFullKtpDetails] = useState(false);
   const [crossCheck, setCrossCheck] = useState<CrossCheckResult | null>(null);
   const [ocrNotes, setOcrNotes] = useState<string>('');
 
@@ -133,30 +152,30 @@ export function ScanAndInputForm({
     sheetUrl: string;
   } | null>(null);
 
-  // Sync manager name when updated from header
-  useEffect(() => {
-    if (!editingRecord && managerName) {
-      setForm((prev) => ({ ...prev, input_by: managerName }));
-    }
-  }, [managerName, editingRecord]);
+  const ktpScanReqId = useRef(0);
+  const kkScanReqId = useRef(0);
 
-  // Populate when editing an existing row
   useEffect(() => {
     if (editingRecord) {
       setForm({
         ...editingRecord,
         anggota_keluarga: editingRecord.anggota_keluarga || [],
       });
+      setPhase('ktp');
       setKtpSlot(null);
       setKkSlot(null);
+      setKtpScanStatus('idle');
+      setKkScanStatus('idle');
+      setKtpScanNote('');
+      setKkScanNote('');
       setCrossCheck(null);
       setOcrNotes('');
       setErrorMsg('');
       setSuccessInfo(null);
+      setShowFullKtpDetails(true);
     }
   }, [editingRecord]);
 
-  // Restore draft on mount (only if not editing)
   useEffect(() => {
     if (editingRecord) return;
     try {
@@ -167,26 +186,41 @@ export function ScanAndInputForm({
           setForm((prev) => ({
             ...prev,
             ...parsed,
-            input_by: managerName || parsed.input_by || '',
           }));
         }
       }
     } catch {
-      // Ignore draft parse errors
+      // ignore
     }
-  }, [editingRecord, managerName]);
+  }, [editingRecord]);
 
-  // Auto-save form text draft to prevent accidental phone refresh loss
   useEffect(() => {
     if (editingRecord) return;
     try {
       localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(form));
     } catch {
-      // Ignore quota errors
+      // ignore
     }
   }, [form, editingRecord]);
 
-  // Debounced duplicate check when NIK (16 digits) or No. KK (16 digits) changes
+  useEffect(() => {
+    if (!form.nik && form.anggota_keluarga.length === 0) {
+      setCrossCheck(null);
+      return;
+    }
+    if (form.nik.length === 16 && form.anggota_keluarga.length > 0) {
+      const res = crossCheckKtpWithKk(form.nik, form.nama_lengkap, form.anggota_keluarga);
+      setCrossCheck(res);
+      if (res.matched_relation) {
+        setForm((prev) =>
+          prev.hubungan_pendaftar_kk
+            ? prev
+            : { ...prev, hubungan_pendaftar_kk: res.matched_relation }
+        );
+      }
+    }
+  }, [form.nik, form.nama_lengkap, form.anggota_keluarga]);
+
   useEffect(() => {
     if (!health.sheet_configured) return;
     const nikReady = form.nik.length === 16;
@@ -211,7 +245,7 @@ export function ScanAndInputForm({
           setDupResult(data);
         }
       } catch {
-        // Ignore silent check errors
+        // ignore
       } finally {
         setCheckingDup(false);
       }
@@ -224,15 +258,127 @@ export function ScanAndInputForm({
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
+  const mergeExtraction = (kind: 'ktp' | 'kk', res: OcrExtractionResponse) => {
+    setForm((prev) => {
+      if (kind === 'ktp') {
+        return {
+          ...prev,
+          nik: res.ktp.nik || prev.nik,
+          nama_lengkap: res.ktp.nama_lengkap || prev.nama_lengkap,
+          tempat_lahir: res.ktp.tempat_lahir || prev.tempat_lahir,
+          tanggal_lahir: res.ktp.tanggal_lahir || prev.tanggal_lahir,
+          jenis_kelamin: res.ktp.jenis_kelamin || prev.jenis_kelamin,
+          golongan_darah: res.ktp.golongan_darah || prev.golongan_darah,
+          alamat: res.ktp.alamat || prev.alamat,
+          rt: res.ktp.rt || prev.rt,
+          rw: res.ktp.rw || prev.rw,
+          dusun: res.ktp.dusun || prev.dusun,
+          desa_kelurahan:
+            res.ktp.desa_kelurahan || prev.desa_kelurahan || health.defaults.desa || 'PAKEM',
+          kecamatan: res.ktp.kecamatan || prev.kecamatan || health.defaults.kecamatan,
+          kabupaten_kota: res.ktp.kabupaten_kota || prev.kabupaten_kota || health.defaults.kabupaten,
+          provinsi: res.ktp.provinsi || prev.provinsi || health.defaults.provinsi,
+          agama: res.ktp.agama || prev.agama,
+          status_perkawinan: res.ktp.status_perkawinan || prev.status_perkawinan,
+          pekerjaan: res.ktp.pekerjaan || prev.pekerjaan,
+          kewarganegaraan: res.ktp.kewarganegaraan || prev.kewarganegaraan || 'WNI',
+          berlaku_hingga: res.ktp.berlaku_hingga || prev.berlaku_hingga || 'SEUMUR HIDUP',
+          ocr_source: res.source,
+        };
+      }
+
+      const members =
+        res.anggota_keluarga && res.anggota_keluarga.length > 0
+          ? res.anggota_keluarga
+          : prev.anggota_keluarga;
+
+      return {
+        ...prev,
+        no_kk: res.kk.no_kk || prev.no_kk,
+        nama_kepala_keluarga: res.kk.nama_kepala_keluarga || prev.nama_kepala_keluarga,
+        hubungan_pendaftar_kk: res.kk.hubungan_pendaftar_kk || prev.hubungan_pendaftar_kk,
+        alamat: prev.alamat || res.kk.alamat,
+        rt: prev.rt || res.kk.rt,
+        rw: prev.rw || res.kk.rw,
+        dusun: prev.dusun || res.kk.dusun,
+        desa_kelurahan: prev.desa_kelurahan || res.kk.desa_kelurahan || health.defaults.desa || 'PAKEM',
+        kecamatan: prev.kecamatan || res.kk.kecamatan || health.defaults.kecamatan,
+        kabupaten_kota: prev.kabupaten_kota || res.kk.kabupaten_kota || health.defaults.kabupaten,
+        provinsi: prev.provinsi || res.kk.provinsi || health.defaults.provinsi,
+        anggota_keluarga: members,
+        jumlah_anggota_kk: members.length,
+        ocr_source: res.source,
+      };
+    });
+
+    if (res.notes) setOcrNotes(res.notes);
+  };
+
+  const runAutoScanForSlot = async (kind: 'ktp' | 'kk', dataUrl: string) => {
+    const reqId =
+      kind === 'ktp' ? ++ktpScanReqId.current : ++kkScanReqId.current;
+    const setStatus = kind === 'ktp' ? setKtpScanStatus : setKkScanStatus;
+    const setNote = kind === 'ktp' ? setKtpScanNote : setKkScanNote;
+    const isCurrent = () =>
+      kind === 'ktp' ? ktpScanReqId.current === reqId : kkScanReqId.current === reqId;
+
+    setStatus('scanning');
+    setNote(health.gemini_configured ? 'Membaca AI...' : 'Membaca OCR...');
+
+    try {
+      let result: OcrExtractionResponse;
+      if (health.gemini_configured) {
+        const res = await fetch('/api/ocr', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(
+            kind === 'ktp' ? { ktp_image: dataUrl } : { kk_image: dataUrl }
+          ),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.ok) {
+          throw new Error(data?.error || 'Gagal membaca foto dengan AI.');
+        }
+        result = data as OcrExtractionResponse;
+      } else {
+        result = await runLocalOcrFallback(
+          kind === 'ktp' ? dataUrl : null,
+          kind === 'kk' ? dataUrl : null
+        );
+      }
+
+      if (!isCurrent()) return;
+      mergeExtraction(kind, result);
+      setStatus('done');
+      if (kind === 'ktp') {
+        setNote(
+          result.ktp.nik
+            ? `Terbaca • ${result.ktp.nama_lengkap || result.ktp.nik}`
+            : 'Terbaca (cek NIK)'
+        );
+      } else {
+        const count = result.anggota_keluarga?.length || 0;
+        setNote(count > 0 ? `Terbaca • ${count} anggota` : 'Terbaca');
+      }
+    } catch (err) {
+      if (!isCurrent()) return;
+      setStatus('error');
+      setNote(err instanceof Error ? err.message : 'Gagal membaca foto.');
+    }
+  };
+
   const handleSelectImage = async (kind: 'ktp' | 'kk', file: File | undefined) => {
     if (!file) return;
     setErrorMsg('');
+    setSuccessInfo(null);
     try {
       const originalDataUrl = await readAsDataUrl(file);
       const prepared = await processImageInBrowser(originalDataUrl, 0);
       const slot: ImageSlot = { originalDataUrl, rotation: 0, prepared };
       if (kind === 'ktp') setKtpSlot(slot);
       else setKkSlot(slot);
+
+      void runAutoScanForSlot(kind, prepared.dataUrl);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memproses foto.');
     }
@@ -247,143 +393,72 @@ export function ScanAndInputForm({
       const updated: ImageSlot = { ...slot, rotation: nextRot, prepared };
       if (kind === 'ktp') setKtpSlot(updated);
       else setKkSlot(updated);
+
+      void runAutoScanForSlot(kind, prepared.dataUrl);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memutar foto.');
     }
   };
 
-  const applyExtractionToForm = (res: OcrExtractionResponse) => {
-    setForm((prev) => {
-      const next: ApplicantRecord = {
-        ...prev,
-        nik: res.ktp.nik || prev.nik,
-        nama_lengkap: res.ktp.nama_lengkap || prev.nama_lengkap,
-        tempat_lahir: res.ktp.tempat_lahir || prev.tempat_lahir,
-        tanggal_lahir: res.ktp.tanggal_lahir || prev.tanggal_lahir,
-        jenis_kelamin: res.ktp.jenis_kelamin || prev.jenis_kelamin,
-        golongan_darah: res.ktp.golongan_darah || prev.golongan_darah,
-        alamat: res.ktp.alamat || res.kk.alamat || prev.alamat,
-        rt: res.ktp.rt || res.kk.rt || prev.rt,
-        rw: res.ktp.rw || res.kk.rw || prev.rw,
-        dusun: res.ktp.dusun || res.kk.dusun || prev.dusun,
-        desa_kelurahan:
-          res.ktp.desa_kelurahan ||
-          res.kk.desa_kelurahan ||
-          prev.desa_kelurahan ||
-          health.defaults.desa ||
-          'PAKEM',
-        kecamatan:
-          res.ktp.kecamatan || res.kk.kecamatan || prev.kecamatan || health.defaults.kecamatan,
-        kabupaten_kota:
-          res.ktp.kabupaten_kota ||
-          res.kk.kabupaten_kota ||
-          prev.kabupaten_kota ||
-          health.defaults.kabupaten,
-        provinsi:
-          res.ktp.provinsi || res.kk.provinsi || prev.provinsi || health.defaults.provinsi,
-        agama: res.ktp.agama || prev.agama,
-        status_perkawinan: res.ktp.status_perkawinan || prev.status_perkawinan,
-        pekerjaan: res.ktp.pekerjaan || prev.pekerjaan,
-        kewarganegaraan: res.ktp.kewarganegaraan || prev.kewarganegaraan || 'WNI',
-        berlaku_hingga: res.ktp.berlaku_hingga || prev.berlaku_hingga || 'SEUMUR HIDUP',
-        no_kk: res.kk.no_kk || prev.no_kk,
-        nama_kepala_keluarga: res.kk.nama_kepala_keluarga || prev.nama_kepala_keluarga,
-        hubungan_pendaftar_kk: res.kk.hubungan_pendaftar_kk || prev.hubungan_pendaftar_kk,
-        anggota_keluarga:
-          res.anggota_keluarga && res.anggota_keluarga.length > 0
-            ? res.anggota_keluarga
-            : prev.anggota_keluarga,
-        jumlah_anggota_kk:
-          res.anggota_keluarga && res.anggota_keluarga.length > 0
-            ? res.anggota_keluarga.length
-            : prev.anggota_keluarga.length,
-        ocr_source: res.source,
-      };
-      return next;
-    });
-    setCrossCheck(res.cross_check);
-    setOcrNotes(res.notes || '');
-  };
-
-  const handleScanAi = async () => {
-    if (!ktpSlot && !kkSlot) {
-      setErrorMsg('Pilih atau ambil foto KTP / KK terlebih dahulu sebelum memindai.');
-      return;
-    }
-    setErrorMsg('');
-    setSuccessInfo(null);
-    setIsScanning(true);
-    setScanMode('ai');
-    setScanMessage('Mengirim foto ke Gemini AI untuk diuraikan...');
-
-    try {
-      const res = await fetch('/api/ocr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ktp_image: ktpSlot?.prepared.dataUrl || '',
-          kk_image: kkSlot?.prepared.dataUrl || '',
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || 'Gagal membaca foto dengan Gemini AI.');
-      }
-      applyExtractionToForm(data as OcrExtractionResponse);
-      setScanMessage('Foto berhasil dibaca dan diuraikan ke field!');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal memindai foto.');
-      setScanMessage('');
-    } finally {
-      setIsScanning(false);
-      setScanMode(null);
-    }
-  };
-
-  const handleScanLocal = async () => {
-    if (!ktpSlot && !kkSlot) {
-      setErrorMsg('Pilih atau ambil foto KTP / KK terlebih dahulu.');
-      return;
-    }
-    setErrorMsg('');
-    setSuccessInfo(null);
-    setIsScanning(true);
-    setScanMode('local');
-    setScanMessage('Memuat mesin OCR lokal browser...');
-
-    try {
-      const result = await runLocalOcrFallback(
-        ktpSlot?.prepared.dataUrl || null,
-        kkSlot?.prepared.dataUrl || null,
-        (msg) => setScanMessage(msg)
-      );
-      applyExtractionToForm(result);
-      setScanMessage('OCR lokal selesai. Periksa kembali hasil pembacaan.');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'OCR lokal gagal dijalankan.');
-      setScanMessage('');
-    } finally {
-      setIsScanning(false);
-      setScanMode(null);
+  const handleClearImage = (kind: 'ktp' | 'kk') => {
+    if (kind === 'ktp') {
+      ktpScanReqId.current++;
+      setKtpSlot(null);
+      setKtpScanStatus('idle');
+      setKtpScanNote('');
+    } else {
+      kkScanReqId.current++;
+      setKkSlot(null);
+      setKkScanStatus('idle');
+      setKkScanNote('');
     }
   };
 
   const handleResetForm = () => {
-    setForm(makeEmptyRecord(health.defaults, managerName));
+    ktpScanReqId.current++;
+    kkScanReqId.current++;
+    setForm(makeEmptyRecord(health.defaults));
+    setPhase('ktp');
     setKtpSlot(null);
     setKkSlot(null);
+    setKtpScanStatus('idle');
+    setKkScanStatus('idle');
+    setKtpScanNote('');
+    setKkScanNote('');
     setCrossCheck(null);
     setOcrNotes('');
     setDupResult(null);
     setAllowDuplicateKk(false);
     setErrorMsg('');
-    setScanMessage('');
     try {
       localStorage.removeItem(DRAFT_STORAGE_KEY);
     } catch {
       // ignore
     }
     if (editingRecord) onCancelEdit();
+  };
+
+  const validateKtpAndProceed = () => {
+    setErrorMsg('');
+    if (ktpScanStatus === 'scanning') {
+      setErrorMsg('Tunggu sebentar, AI masih membaca foto KTP...');
+      return;
+    }
+    if (form.nik.length !== 16) {
+      setErrorMsg('Validasi KTP: NIK wajib tepat 16 digit angka.');
+      return;
+    }
+    if (!form.nama_lengkap.trim()) {
+      setErrorMsg('Validasi KTP: Nama lengkap wajib diisi.');
+      return;
+    }
+    if (dupResult?.nik_duplicate) {
+      setErrorMsg('NIK ini sudah terdaftar di Google Spreadsheet. Periksa peringatan duplikat di atas.');
+      return;
+    }
+
+    setPhase('kk');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -393,21 +468,23 @@ export function ScanAndInputForm({
 
     if (!health.sheet_configured) {
       setErrorMsg(
-        'Google Spreadsheet belum terhubung. Buka tab "Panduan & Koneksi" untuk memasang GAS_WEBAPP_URL terlebih dahulu.'
+        'Google Spreadsheet belum terhubung. Buka tab "Koneksi" untuk mengatur GAS_WEBAPP_URL.'
       );
       return;
     }
 
     if (form.nik.length !== 16) {
+      setPhase('ktp');
       setErrorMsg('NIK wajib tepat 16 digit angka.');
       return;
     }
     if (!form.nama_lengkap.trim()) {
+      setPhase('ktp');
       setErrorMsg('Nama lengkap wajib diisi.');
       return;
     }
     if (form.no_kk && form.no_kk.length !== 16) {
-      setErrorMsg('No. KK harus tepat 16 digit angka (atau kosongkan jika belum ada).');
+      setErrorMsg('No. KK harus tepat 16 digit angka (atau kosongkan jika tidak memakai KK).');
       return;
     }
 
@@ -416,7 +493,7 @@ export function ScanAndInputForm({
       const payload = {
         applicant: {
           ...form,
-          input_by: form.input_by || managerName || 'Petugas KDKMP',
+          input_by: '',
           jumlah_anggota_kk: form.anggota_keluarga.length,
         },
         ktp_base64: ktpSlot?.prepared.dataUrl || '',
@@ -440,20 +517,7 @@ export function ScanAndInputForm({
         sheetUrl: data.spreadsheet_url || '',
       });
 
-      // Reset cleanly for the next citizen
-      setForm(makeEmptyRecord(health.defaults, managerName));
-      setKtpSlot(null);
-      setKkSlot(null);
-      setCrossCheck(null);
-      setOcrNotes('');
-      setDupResult(null);
-      setAllowDuplicateKk(false);
-      setScanMessage('');
-      try {
-        localStorage.removeItem(DRAFT_STORAGE_KEY);
-      } catch {
-        // ignore
-      }
+      handleResetForm();
       onSavedSuccess();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
@@ -464,51 +528,123 @@ export function ScanAndInputForm({
   };
 
   const nikCheck = validateNikInfo(form.nik);
+  const ktpValid = form.nik.length === 16 && Boolean(form.nama_lengkap.trim());
+  const secondaryDetailValues = [
+    form.tempat_lahir,
+    form.tanggal_lahir,
+    form.jenis_kelamin,
+    form.golongan_darah,
+    form.desa_kelurahan,
+    form.kecamatan,
+    form.kabupaten_kota,
+    form.provinsi,
+    form.agama,
+    form.status_perkawinan,
+    form.pekerjaan,
+    form.kewarganegaraan,
+    form.berlaku_hingga,
+  ];
+  const filledSecondaryCount = secondaryDetailValues.filter((v) =>
+    Boolean(String(v || '').trim())
+  ).length;
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5 pb-24 sm:pb-10">
-      {/* Editing Notice */}
+    <form onSubmit={handleSubmit} className="space-y-4 pb-28 sm:pb-10">
+      {/* SLEEK WIZARD STEP BAR */}
+      <div className="kdkmp-card overflow-hidden p-1.5">
+        <div className="grid grid-cols-2 gap-1.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setPhase('ktp')}
+            className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 font-bold transition active:scale-[0.98] ${
+              phase === 'ktp'
+                ? 'bg-[#CC2331] text-white shadow-xs'
+                : 'bg-[#F8F8FA] text-[#141416] hover:bg-zinc-100'
+            }`}
+          >
+            <span
+              className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-extrabold ${
+                phase === 'ktp'
+                  ? 'bg-white text-[#CC2331]'
+                  : ktpValid
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-zinc-200 text-zinc-600'
+              }`}
+            >
+              {ktpValid && phase !== 'ktp' ? <Check className="h-3 w-3" /> : '1'}
+            </span>
+            <span>Data KTP (Wajib)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={validateKtpAndProceed}
+            className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 font-bold transition active:scale-[0.98] ${
+              phase === 'kk'
+                ? 'bg-[#CC2331] text-white shadow-xs'
+                : 'bg-[#F8F8FA] text-zinc-600 hover:bg-zinc-100'
+            }`}
+          >
+            <span
+              className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-extrabold ${
+                phase === 'kk' ? 'bg-white text-[#CC2331]' : 'bg-zinc-200 text-zinc-600'
+              }`}
+            >
+              2
+            </span>
+            <span>KK (Opsional) & LPG</span>
+          </button>
+        </div>
+
+        {/* Smooth thin progress bar */}
+        <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-zinc-100">
+          <div
+            className={`h-full rounded-full bg-[#CC2331] transition-all duration-300 ${
+              phase === 'ktp' ? 'w-1/2' : 'w-full'
+            }`}
+          />
+        </div>
+      </div>
+
+      {/* EDITING BANNER */}
       {editingRecord && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300/80 bg-amber-50 px-4 py-3 text-sm text-amber-950">
           <div>
-            Sedang mengedit data antrean{' '}
-            <span className="font-mono font-bold">{editingRecord.queue_code}</span> (
-            <strong>{editingRecord.nama_lengkap}</strong>).
+            Edit antrean <span className="font-mono font-bold">{editingRecord.queue_code}</span> —{' '}
+            <strong>{editingRecord.nama_lengkap}</strong>
           </div>
           <button
             type="button"
             onClick={handleResetForm}
-            className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 shadow-xs ring-1 ring-amber-300 hover:bg-amber-100"
+            className="rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-amber-900 ring-1 ring-amber-300 hover:bg-amber-100"
           >
             Batal Edit
           </button>
         </div>
       )}
 
-      {/* Save Success Banner */}
+      {/* SUCCESS BANNER */}
       {successInfo && (
-        <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 text-emerald-950 shadow-xs">
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
           <div className="flex items-start gap-3">
-            <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-600" />
-            <div className="flex-1">
-              <p className="text-sm font-bold sm:text-base">
-                Tersimpan ke Google Spreadsheet!
-              </p>
-              <p className="mt-0.5 text-sm text-emerald-800">
-                Warga <strong>{successInfo.nama}</strong> berhasil masuk antrean dengan kode{' '}
-                <span className="inline-block rounded-md bg-emerald-200/70 px-2 py-0.5 font-mono font-bold">
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+            <div className="flex-1 text-sm">
+              <p className="font-extrabold">Tersimpan ke Google Spreadsheet</p>
+              <p className="mt-0.5 text-emerald-800">
+                <strong>{successInfo.nama}</strong> masuk antrean{' '}
+                <span className="rounded-md bg-white px-2 py-0.5 font-mono font-bold text-emerald-900 ring-1 ring-emerald-200">
                   {successInfo.queueCode}
                 </span>
-                . Form sudah dikosongkan untuk warga berikutnya.
+                . Form siap untuk warga berikutnya.
               </p>
               {successInfo.sheetUrl && (
                 <a
                   href={successInfo.sheetUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="mt-2 inline-block text-xs font-semibold text-emerald-800 underline hover:text-emerald-950"
+                  className="mt-2 inline-block text-xs font-bold text-emerald-800 underline hover:text-emerald-950"
                 >
-                  Buka Google Spreadsheet →
+                  Lihat Google Spreadsheet →
                 </a>
               )}
             </div>
@@ -516,644 +652,808 @@ export function ScanAndInputForm({
         </div>
       )}
 
-      {/* Global Error Banner */}
+      {/* ERROR BANNER */}
       {errorMsg && (
-        <div className="flex items-start gap-3 rounded-2xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
-          <div className="flex-1">{errorMsg}</div>
+        <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-900">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#CC2331]" />
+          <div className="flex-1 font-medium">{errorMsg}</div>
           <button type="button" onClick={() => setErrorMsg('')} className="text-red-500 hover:text-red-800">
             <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      {/* STEP 1: FOTO KTP & KK */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900 sm:text-lg">
-              <Camera className="h-5 w-5 text-red-700" />
-              1. Foto KTP & Kartu Keluarga (KK)
-            </h2>
-            <p className="text-xs text-slate-500 sm:text-sm">
-              Ambil foto langsung dari kamera HP atau pilih foto kiriman WhatsApp/Galeri. Foto otomatis dikompresi ringan.
-            </p>
-          </div>
-          {(ktpSlot || kkSlot || form.nik || form.nama_lengkap) && (
-            <button
-              type="button"
-              onClick={handleResetForm}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
-            >
-              <Eraser className="h-3.5 w-3.5" />
-              Bersihkan Form
-            </button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {/* KTP CARD */}
-          <PhotoUploadCard
-            title="Foto e-KTP Pendaftar"
-            subtitle="Usahakan tulisan NIK, Nama & Alamat terbaca jelas"
-            slot={ktpSlot}
-            onSelectFile={(file) => handleSelectImage('ktp', file)}
-            onRotate={() => handleRotateImage('ktp')}
-            onClear={() => setKtpSlot(null)}
-            onZoom={() => ktpSlot && setLightboxUrl(ktpSlot.prepared.dataUrl)}
-          />
-
-          {/* KK CARD */}
-          <PhotoUploadCard
-            title="Foto Kartu Keluarga (KK)"
-            subtitle="Pastikan No. KK atas & tabel anggota keluarga terlihat"
-            slot={kkSlot}
-            onSelectFile={(file) => handleSelectImage('kk', file)}
-            onRotate={() => handleRotateImage('kk')}
-            onClear={() => setKkSlot(null)}
-            onZoom={() => kkSlot && setLightboxUrl(kkSlot.prepared.dataUrl)}
-          />
-        </div>
-
-        {/* SCAN BUTTONS */}
-        <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
-          <button
-            type="button"
-            disabled={isScanning || (!ktpSlot && !kkSlot) || !health.gemini_configured}
-            onClick={handleScanAi}
-            className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-red-700 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-red-800 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-slate-300"
-          >
-            {isScanning && scanMode === 'ai' ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Sedang Membaca Foto...
-              </>
-            ) : (
-              <>
-                <Sparkles className="h-4 w-4" />
-                Baca Foto KTP & KK Otomatis (AI Gemini)
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            disabled={isScanning || (!ktpSlot && !kkSlot)}
-            onClick={handleScanLocal}
-            title="Cadangan jika kuota AI sedang padat atau API Key belum diisi"
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-xs font-bold text-slate-700 transition hover:bg-slate-50 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
-          >
-            {isScanning && scanMode === 'local' ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                OCR Lokal...
-              </>
-            ) : (
-              <>
-                <Cpu className="h-4 w-4 text-slate-600" />
-                OCR Lokal (Cadangan)
-              </>
-            )}
-          </button>
-        </div>
-
-        {!health.gemini_configured && (
-          <p className="mt-2 text-xs font-medium text-amber-700">
-            Catatan: `GEMINI_API_KEY` belum terpasang di server. Anda tetap bisa pakai tombol{' '}
-            <strong>OCR Lokal (Cadangan)</strong> atau ketik manual, lalu isi API Key di Vercel / `.env.local` agar AI Gemini aktif.
-          </p>
-        )}
-
-        {scanMessage && (
-          <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs font-medium text-blue-900 sm:text-sm">
-            {scanMessage}
-            {ocrNotes && <div className="mt-1 text-xs text-blue-800">Catatan AI: {ocrNotes}</div>}
-          </div>
-        )}
-
-        {crossCheck && (
-          <div
-            className={`mt-3 rounded-xl border px-3.5 py-2.5 text-xs font-semibold sm:text-sm ${
-              crossCheck.status === 'matched'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                : crossCheck.status === 'warning' || crossCheck.status === 'mismatch'
-                  ? 'border-amber-300 bg-amber-50 text-amber-900'
-                  : 'border-slate-200 bg-slate-50 text-slate-700'
-            }`}
-          >
-            Pencocokan KTP & KK: {crossCheck.message}
-          </div>
-        )}
-      </section>
-
-      {/* DUPLICATE ALERT BANNER */}
-      {(checkingDup || dupResult?.nik_duplicate || (dupResult?.kk_duplicates?.length || 0) > 0) && (
-        <section className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-          {checkingDup && (
-            <div className="flex items-center gap-2 text-xs font-medium text-amber-800">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Memeriksa apakah NIK / No. KK sudah ada di Google Spreadsheet...
+      {/* ================= PHASE 1: KTP ================= */}
+      {phase === 'ktp' && (
+        <>
+          <section className="kdkmp-card p-4 sm:p-5">
+            <div className="mb-3.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FDF2F3] text-[#CC2331]">
+                  <IdCard className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-extrabold text-[#141416] sm:text-base">
+                    Foto e-KTP Pendaftar
+                  </h2>
+                  <p className="text-[11px] text-zinc-500 sm:text-xs">
+                    AI otomatis membaca foto begitu dipilih
+                  </p>
+                </div>
+              </div>
+              {(ktpSlot || kkSlot || form.nik || form.nama_lengkap) && (
+                <button
+                  type="button"
+                  onClick={handleResetForm}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-[#F8F8FA] px-3 py-1.5 text-xs font-semibold text-zinc-600 transition hover:bg-zinc-100"
+                >
+                  <Eraser className="h-3.5 w-3.5" />
+                  Reset
+                </button>
+              )}
             </div>
+
+            <PhotoUploadCard
+              label="Foto e-KTP"
+              hint="NIK, Nama & Alamat terlihat jelas"
+              icon={<IdCard className="h-6 w-6 text-zinc-400" />}
+              slot={ktpSlot}
+              scanStatus={ktpScanStatus}
+              scanNote={ktpScanNote}
+              onSelectFile={(file) => handleSelectImage('ktp', file)}
+              onRotate={() => handleRotateImage('ktp')}
+              onRetry={() => ktpSlot && void runAutoScanForSlot('ktp', ktpSlot.prepared.dataUrl)}
+              onClear={() => handleClearImage('ktp')}
+              onZoom={() => ktpSlot && setLightboxUrl(ktpSlot.prepared.dataUrl)}
+            />
+          </section>
+
+          {/* DUPLICATE NIK CHECK */}
+          {(checkingDup || dupResult?.nik_duplicate) && (
+            <section className="rounded-2xl border border-amber-300/80 bg-amber-50 p-4 text-sm text-amber-950">
+              {checkingDup && (
+                <div className="flex items-center gap-2 text-xs font-medium text-amber-800">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Mengecek duplikat NIK di Spreadsheet...
+                </div>
+              )}
+              {dupResult?.nik_duplicate && (
+                <div className="flex items-start gap-2.5 text-red-900">
+                  <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#CC2331]" />
+                  <div>
+                    <p className="text-sm font-bold">NIK Sudah Terdaftar!</p>
+                    <p className="text-xs sm:text-sm">
+                      {dupResult.nik_duplicate.via_kk_member
+                        ? `NIK ini sudah tercatat di anggota KK kode ${dupResult.nik_duplicate.queue_code} (${dupResult.nik_duplicate.nama_lengkap}).`
+                        : `Terdaftar atas nama ${dupResult.nik_duplicate.nama_lengkap} (${dupResult.nik_duplicate.queue_code}, status ${dupResult.nik_duplicate.status_antrean}).`}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </section>
           )}
 
-          {dupResult?.nik_duplicate && (
-            <div className="flex items-start gap-2.5 text-red-900">
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+          {/* VERIFIKASI FIELD KTP */}
+          <section className="kdkmp-card p-4 sm:p-5">
+            <div className="mb-4 flex items-center justify-between gap-2">
               <div>
-                <p className="font-bold">
-                  Peringatan Duplikat NIK!
-                </p>
-                <p className="text-xs sm:text-sm">
-                  {dupResult.nik_duplicate.via_kk_member
-                    ? `NIK ini sudah tercatat sebagai anggota keluarga di antrean kode ${dupResult.nik_duplicate.queue_code} (${dupResult.nik_duplicate.nama_lengkap}).`
-                    : `NIK ini sudah terdaftar atas nama ${dupResult.nik_duplicate.nama_lengkap} (Kode ${dupResult.nik_duplicate.queue_code}, Status: ${dupResult.nik_duplicate.status_antrean}${dupResult.nik_duplicate.input_by ? `, oleh ${dupResult.nik_duplicate.input_by}` : ''}).`}
+                <h2 className="text-sm font-extrabold text-[#141416] sm:text-base">
+                  Validasi Data KTP
+                </h2>
+                <p className="text-[11px] text-zinc-500 sm:text-xs">
+                  NIK (16 digit) & Nama Lengkap wajib terisi sebelum lanjut ke KK.
                 </p>
               </div>
+              {ktpScanStatus === 'scanning' && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FDF2F3] px-2.5 py-1 text-[11px] font-bold text-[#CC2331]">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Membaca...
+                </span>
+              )}
             </div>
-          )}
 
-          {(dupResult?.kk_duplicates?.length || 0) > 0 && (
-            <div className="mt-2 flex items-start gap-2.5">
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-              <div className="flex-1">
-                <p className="font-bold">
-                  No. KK ini sudah dipakai oleh pendaftar lain:
-                </p>
-                <ul className="mt-1 list-disc pl-4 text-xs sm:text-sm">
-                  {dupResult!.kk_duplicates.map((item) => (
-                    <li key={item.queue_code}>
-                      <strong>{item.nama_lengkap}</strong> (NIK {item.nik}, Kode {item.queue_code},{' '}
-                      Status: {item.status_antrean})
-                    </li>
-                  ))}
-                </ul>
-                <label className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 ring-1 ring-amber-300">
-                  <input
-                    type="checkbox"
-                    checked={allowDuplicateKk}
-                    onChange={(e) => setAllowDuplicateKk(e.target.checked)}
-                    className="h-4 w-4 rounded accent-red-700"
-                  />
-                  Izinkan No. KK sama (pengecualian khusus)
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  <span>NIK Pendaftar *</span>
+                  <span className={`tabular-nums ${nikCheck.valid ? 'text-emerald-600' : 'text-[#CC2331]'}`}>
+                    {form.nik.length}/16 {nikCheck.valid ? '✓' : ''}
+                  </span>
                 </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={16}
+                  required
+                  value={form.nik}
+                  onChange={(e) =>
+                    updateField('nik', e.target.value.replace(/\D+/g, '').slice(0, 16))
+                  }
+                  placeholder="16 digit NIK"
+                  className="kdkmp-field font-mono text-base tabular-nums sm:text-sm"
+                />
+                <p className={`mt-1 text-[11px] ${nikCheck.valid ? 'text-emerald-600' : 'text-zinc-400'}`}>
+                  {nikCheck.hint}
+                </p>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  Nama Lengkap *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={form.nama_lengkap}
+                  onChange={(e) => updateField('nama_lengkap', e.target.value.toUpperCase())}
+                  placeholder="NAMA SESUAI KTP"
+                  className="kdkmp-field text-base uppercase sm:text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  Alamat
+                </label>
+                <input
+                  type="text"
+                  value={form.alamat}
+                  onChange={(e) => updateField('alamat', e.target.value.toUpperCase())}
+                  placeholder="Dusun / Jalan"
+                  className="kdkmp-field text-base uppercase sm:text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                    RT
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={3}
+                    value={form.rt}
+                    onChange={(e) =>
+                      updateField('rt', e.target.value.replace(/\D+/g, '').slice(0, 3))
+                    }
+                    placeholder="001"
+                    className="kdkmp-field font-mono text-base tabular-nums sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                    RW
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={3}
+                    value={form.rw}
+                    onChange={(e) =>
+                      updateField('rw', e.target.value.replace(/\D+/g, '').slice(0, 3))
+                    }
+                    placeholder="002"
+                    className="kdkmp-field font-mono text-base tabular-nums sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                    Dusun
+                  </label>
+                  <input
+                    type="text"
+                    value={form.dusun}
+                    onChange={(e) => updateField('dusun', e.target.value.toUpperCase())}
+                    placeholder="KRAJAN"
+                    className="kdkmp-field text-base uppercase sm:text-sm"
+                  />
+                </div>
               </div>
             </div>
-          )}
-        </section>
+
+            {/* COLLAPSIBLE FULL KTP DETAILS */}
+            <div className="mt-4 border-t border-zinc-100 pt-3.5">
+              <button
+                type="button"
+                onClick={() => setShowFullKtpDetails((v) => !v)}
+                className="flex w-full items-center justify-between rounded-2xl bg-[#F8F8FA] px-4 py-3 text-left transition hover:bg-zinc-100"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-[#141416]">
+                    Detail Lengkap KTP & Wilayah
+                  </span>
+                  <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-zinc-600 ring-1 ring-black/[0.06]">
+                    {filledSecondaryCount}/{secondaryDetailValues.length}
+                  </span>
+                </div>
+                {showFullKtpDetails ? (
+                  <ChevronUp className="h-4 w-4 text-zinc-500" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 text-zinc-500" />
+                )}
+              </button>
+
+              {showFullKtpDetails && (
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Tempat Lahir
+                    </label>
+                    <input
+                      type="text"
+                      value={form.tempat_lahir}
+                      onChange={(e) => updateField('tempat_lahir', e.target.value.toUpperCase())}
+                      className="kdkmp-field text-base uppercase sm:text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Tanggal Lahir
+                    </label>
+                    <input
+                      type="date"
+                      value={form.tanggal_lahir}
+                      onChange={(e) => updateField('tanggal_lahir', e.target.value)}
+                      className="kdkmp-field text-base sm:text-sm"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="col-span-2">
+                      <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                        Jenis Kelamin
+                      </label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {(['LAKI-LAKI', 'PEREMPUAN'] as const).map((jk) => {
+                          const active = form.jenis_kelamin === jk;
+                          return (
+                            <button
+                              key={jk}
+                              type="button"
+                              onClick={() => updateField('jenis_kelamin', jk)}
+                              className={`min-h-[46px] rounded-xl border px-2 text-xs font-bold transition active:scale-[0.98] ${
+                                active
+                                  ? 'border-[#CC2331] bg-[#FDF2F3] text-[#CC2331]'
+                                  : 'border-[#E4E4E8] bg-[#F8F8FA] text-zinc-600 hover:bg-white'
+                              }`}
+                            >
+                              {jk === 'LAKI-LAKI' ? 'Laki-Laki' : 'Perempuan'}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                        Gol. Darah
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={4}
+                        value={form.golongan_darah}
+                        onChange={(e) =>
+                          updateField('golongan_darah', e.target.value.toUpperCase())
+                        }
+                        placeholder="-"
+                        className="kdkmp-field text-base uppercase sm:text-sm"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Desa / Kelurahan
+                    </label>
+                    <input
+                      type="text"
+                      value={form.desa_kelurahan}
+                      onChange={(e) => updateField('desa_kelurahan', e.target.value.toUpperCase())}
+                      className="kdkmp-field text-base uppercase sm:text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Kecamatan
+                    </label>
+                    <input
+                      type="text"
+                      value={form.kecamatan}
+                      onChange={(e) => updateField('kecamatan', e.target.value.toUpperCase())}
+                      className="kdkmp-field text-base uppercase sm:text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Kabupaten / Kota
+                    </label>
+                    <input
+                      type="text"
+                      value={form.kabupaten_kota}
+                      onChange={(e) => updateField('kabupaten_kota', e.target.value.toUpperCase())}
+                      className="kdkmp-field text-base uppercase sm:text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Provinsi
+                    </label>
+                    <input
+                      type="text"
+                      value={form.provinsi}
+                      onChange={(e) => updateField('provinsi', e.target.value.toUpperCase())}
+                      className="kdkmp-field text-base uppercase sm:text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Agama
+                    </label>
+                    <input
+                      type="text"
+                      value={form.agama}
+                      onChange={(e) => updateField('agama', e.target.value.toUpperCase())}
+                      className="kdkmp-field text-base uppercase sm:text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Status Perkawinan
+                    </label>
+                    <input
+                      type="text"
+                      value={form.status_perkawinan}
+                      onChange={(e) =>
+                        updateField('status_perkawinan', e.target.value.toUpperCase())
+                      }
+                      className="kdkmp-field text-base uppercase sm:text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Pekerjaan
+                    </label>
+                    <input
+                      type="text"
+                      value={form.pekerjaan}
+                      onChange={(e) => updateField('pekerjaan', e.target.value.toUpperCase())}
+                      className="kdkmp-field text-base uppercase sm:text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Kewarganegaraan
+                    </label>
+                    <input
+                      type="text"
+                      value={form.kewarganegaraan}
+                      onChange={(e) => updateField('kewarganegaraan', e.target.value.toUpperCase())}
+                      className="kdkmp-field text-base uppercase sm:text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Berlaku Hingga
+                    </label>
+                    <input
+                      type="text"
+                      value={form.berlaku_hingga}
+                      onChange={(e) => updateField('berlaku_hingga', e.target.value.toUpperCase())}
+                      className="kdkmp-field text-base uppercase sm:text-sm"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* FROSTED BOTTOM BAR TAHAP 1 */}
+          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-black/[0.06] bg-white/90 px-3.5 py-3 backdrop-blur-xl sm:static sm:rounded-2xl sm:border sm:p-4 sm:shadow-xs">
+            <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
+              <div className="hidden items-center gap-2 text-xs sm:flex">
+                <ReadinessChip label="NIK 16 digit" ok={form.nik.length === 16} />
+                <ReadinessChip label="Nama KTP" ok={Boolean(form.nama_lengkap.trim())} />
+              </div>
+
+              <button
+                type="button"
+                onClick={validateKtpAndProceed}
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#CC2331] px-6 text-sm font-extrabold text-white shadow-[0_6px_18px_rgba(204,35,49,0.25)] transition hover:bg-[#B01B27] active:scale-[0.98] sm:w-auto sm:rounded-xl"
+              >
+                <span>Validasi KTP & Lanjut ke KK</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </>
       )}
 
-      {/* STEP 2A: DATA KTP */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
-        <h2 className="mb-4 flex items-center gap-2 text-base font-extrabold text-slate-900 sm:text-lg">
-          <IdCard className="h-5 w-5 text-red-700" />
-          2. Data KTP Pendaftar
-        </h2>
-
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <label className="mb-1 flex items-center justify-between text-xs font-bold text-slate-700">
-              <span>NIK (16 Digit) *</span>
-              <span
-                className={`text-[11px] font-semibold ${
-                  nikCheck.valid ? 'text-emerald-700' : 'text-red-600'
-                }`}
-              >
-                {form.nik.length}/16
-              </span>
-            </label>
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={16}
-              required
-              value={form.nik}
-              onChange={(e) => updateField('nik', e.target.value.replace(/\D+/g, '').slice(0, 16))}
-              placeholder="35xxxxxxxxxxxxxx"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono text-base sm:text-sm focus:border-red-600 focus:outline-none"
-            />
-            <p className={`mt-1 text-[11px] ${nikCheck.valid ? 'text-emerald-700' : 'text-slate-500'}`}>
-              {nikCheck.hint}
-            </p>
-          </div>
-
-          <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              Nama Lengkap (Sesuai KTP) *
-            </label>
-            <input
-              type="text"
-              required
-              value={form.nama_lengkap}
-              onChange={(e) => updateField('nama_lengkap', e.target.value.toUpperCase())}
-              placeholder="CONTOH: BUDI SANTOSO"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm uppercase focus:border-red-600 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Tempat Lahir</label>
-            <input
-              type="text"
-              value={form.tempat_lahir}
-              onChange={(e) => updateField('tempat_lahir', e.target.value.toUpperCase())}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm uppercase focus:border-red-600 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Tanggal Lahir</label>
-            <input
-              type="date"
-              value={form.tanggal_lahir}
-              onChange={(e) => updateField('tanggal_lahir', e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm focus:border-red-600 focus:outline-none"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-700">Jenis Kelamin</label>
-              <select
-                value={form.jenis_kelamin}
-                onChange={(e) => updateField('jenis_kelamin', e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base sm:text-sm focus:border-red-600 focus:outline-none"
-              >
-                <option value="">-- Pilih --</option>
-                <option value="LAKI-LAKI">LAKI-LAKI</option>
-                <option value="PEREMPUAN">PEREMPUAN</option>
-              </select>
+      {/* ================= PHASE 2: KK (OPSIONAL) & LPG ================= */}
+      {phase === 'kk' && (
+        <>
+          {/* RINGKASAN KTP TERVALIDASI */}
+          <section className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200/90 bg-emerald-50/80 px-4 py-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                KTP Tervalidasi
+              </div>
+              <p className="mt-0.5 truncate text-sm font-extrabold text-[#141416]">
+                {form.nama_lengkap}
+              </p>
+              <p className="truncate font-mono text-xs text-zinc-600">
+                {form.nik} {form.alamat ? `• ${form.alamat}` : ''}
+              </p>
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-700">Gol. Darah</label>
-              <input
-                type="text"
-                maxLength={4}
-                value={form.golongan_darah}
-                onChange={(e) => updateField('golongan_darah', e.target.value.toUpperCase())}
-                placeholder="- / A / B / O"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm uppercase focus:border-red-600 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-bold text-slate-700">Alamat Jalan / Dukuh</label>
-            <input
-              type="text"
-              value={form.alamat}
-              onChange={(e) => updateField('alamat', e.target.value.toUpperCase())}
-              placeholder="CONTOH: DUSUN KRAJAN"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm uppercase focus:border-red-600 focus:outline-none"
-            />
-          </div>
-
-          <div className="grid grid-cols-3 gap-2">
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-700">RT</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={3}
-                value={form.rt}
-                onChange={(e) => updateField('rt', e.target.value.replace(/\D+/g, '').slice(0, 3))}
-                placeholder="001"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono text-base sm:text-sm focus:border-red-600 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-700">RW</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={3}
-                value={form.rw}
-                onChange={(e) => updateField('rw', e.target.value.replace(/\D+/g, '').slice(0, 3))}
-                placeholder="002"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono text-base sm:text-sm focus:border-red-600 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-700">Dusun</label>
-              <input
-                type="text"
-                value={form.dusun}
-                onChange={(e) => updateField('dusun', e.target.value.toUpperCase())}
-                placeholder="KRAJAN"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm uppercase focus:border-red-600 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Desa / Kelurahan</label>
-            <input
-              type="text"
-              value={form.desa_kelurahan}
-              onChange={(e) => updateField('desa_kelurahan', e.target.value.toUpperCase())}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm uppercase focus:border-red-600 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Kecamatan</label>
-            <input
-              type="text"
-              value={form.kecamatan}
-              onChange={(e) => updateField('kecamatan', e.target.value.toUpperCase())}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm uppercase focus:border-red-600 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Kabupaten / Kota</label>
-            <input
-              type="text"
-              value={form.kabupaten_kota}
-              onChange={(e) => updateField('kabupaten_kota', e.target.value.toUpperCase())}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm uppercase focus:border-red-600 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Provinsi</label>
-            <input
-              type="text"
-              value={form.provinsi}
-              onChange={(e) => updateField('provinsi', e.target.value.toUpperCase())}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm uppercase focus:border-red-600 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Agama</label>
-            <input
-              type="text"
-              value={form.agama}
-              onChange={(e) => updateField('agama', e.target.value.toUpperCase())}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm uppercase focus:border-red-600 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Status Perkawinan</label>
-            <input
-              type="text"
-              value={form.status_perkawinan}
-              onChange={(e) => updateField('status_perkawinan', e.target.value.toUpperCase())}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm uppercase focus:border-red-600 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Pekerjaan</label>
-            <input
-              type="text"
-              value={form.pekerjaan}
-              onChange={(e) => updateField('pekerjaan', e.target.value.toUpperCase())}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm uppercase focus:border-red-600 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Kewarganegaraan</label>
-            <input
-              type="text"
-              value={form.kewarganegaraan}
-              onChange={(e) => updateField('kewarganegaraan', e.target.value.toUpperCase())}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm uppercase focus:border-red-600 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Berlaku Hingga</label>
-            <input
-              type="text"
-              value={form.berlaku_hingga}
-              onChange={(e) => updateField('berlaku_hingga', e.target.value.toUpperCase())}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm uppercase focus:border-red-600 focus:outline-none"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* STEP 2B: DATA KARTU KELUARGA & ANGGOTA */}
-      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
-        <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900 sm:text-lg">
-          <Users className="h-5 w-5 text-red-700" />
-          3. Data Kartu Keluarga (KK)
-        </h2>
-
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-          <div>
-            <label className="mb-1 flex items-center justify-between text-xs font-bold text-slate-700">
-              <span>No. KK (16 Digit)</span>
-              <span
-                className={`text-[11px] font-semibold ${
-                  form.no_kk.length === 16 ? 'text-emerald-700' : 'text-slate-400'
-                }`}
-              >
-                {form.no_kk.length}/16
-              </span>
-            </label>
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={16}
-              value={form.no_kk}
-              onChange={(e) => updateField('no_kk', e.target.value.replace(/\D+/g, '').slice(0, 16))}
-              placeholder="16 digit No. KK"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono text-base sm:text-sm focus:border-red-600 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Nama Kepala Keluarga</label>
-            <input
-              type="text"
-              value={form.nama_kepala_keluarga}
-              onChange={(e) => updateField('nama_kepala_keluarga', e.target.value.toUpperCase())}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm uppercase focus:border-red-600 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Hubungan Pendaftar dlm KK</label>
-            <input
-              type="text"
-              value={form.hubungan_pendaftar_kk}
-              onChange={(e) => updateField('hubungan_pendaftar_kk', e.target.value.toUpperCase())}
-              placeholder="KEPALA KELUARGA / ISTRI / ANAK"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm uppercase focus:border-red-600 focus:outline-none"
-            />
-          </div>
-        </div>
-
-        <FamilyMembersTable
-          members={form.anggota_keluarga}
-          applicantNik={form.nik}
-          onChange={(members: KkMember[]) =>
-            setForm((prev) => ({
-              ...prev,
-              anggota_keluarga: members,
-              jumlah_anggota_kk: members.length,
-            }))
-          }
-        />
-      </section>
-
-      {/* STEP 3: DETAIL WAITING LIST GAS LPG */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
-        <h2 className="mb-4 flex items-center gap-2 text-base font-extrabold text-slate-900 sm:text-lg">
-          <Flame className="h-5 w-5 text-red-700" />
-          4. Data Waiting List Pembelian Gas LPG
-        </h2>
-
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">No. HP / WhatsApp Warga</label>
-            <input
-              type="tel"
-              inputMode="tel"
-              value={form.no_hp}
-              onChange={(e) => updateField('no_hp', e.target.value)}
-              placeholder="0812xxxxxxxx"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm focus:border-red-600 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Kategori Pengguna</label>
-            <select
-              value={form.kategori_pengguna}
-              onChange={(e) =>
-                updateField('kategori_pengguna', e.target.value as ApplicantRecord['kategori_pengguna'])
-              }
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base sm:text-sm focus:border-red-600 focus:outline-none"
+            <button
+              type="button"
+              onClick={() => setPhase('ktp')}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-white px-3 py-2 text-xs font-bold text-emerald-800 shadow-2xs ring-1 ring-emerald-200 transition hover:bg-emerald-50 active:scale-[0.97]"
             >
-              {USER_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Ubah
+            </button>
+          </section>
 
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Jenis Tabung LPG</label>
-            <select
-              value={form.jenis_tabung}
-              onChange={(e) =>
-                updateField('jenis_tabung', e.target.value as ApplicantRecord['jenis_tabung'])
-              }
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base sm:text-sm focus:border-red-600 focus:outline-none"
-            >
-              {LPG_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* DATA KK (OPSIONAL) */}
+          <section className="kdkmp-card space-y-4 p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FDF2F3] text-[#CC2331]">
+                  <Users className="h-4 w-4" />
+                </span>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-extrabold text-[#141416] sm:text-base">
+                      Kartu Keluarga (KK)
+                    </h2>
+                    <span className="rounded-full bg-[#F5F5F7] px-2.5 py-0.5 text-[10px] font-bold uppercase text-zinc-500">
+                      Opsional
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-500 sm:text-xs">
+                    Boleh dilewati jika warga hanya membawa KTP.
+                  </p>
+                </div>
+              </div>
+              {kkScanStatus === 'scanning' && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FDF2F3] px-2.5 py-1 text-[11px] font-bold text-[#CC2331]">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Membaca KK...
+                </span>
+              )}
+            </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Jumlah Tabung</label>
-            <input
-              type="number"
-              min={1}
-              max={10}
-              value={form.jumlah_tabung}
-              onChange={(e) => updateField('jumlah_tabung', Math.max(1, Number(e.target.value) || 1))}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm focus:border-red-600 focus:outline-none"
+            <PhotoUploadCard
+              label="Foto Kartu Keluarga (Opsional)"
+              hint="Otomatis membaca No. KK & anggota keluarga"
+              icon={<Users className="h-6 w-6 text-zinc-400" />}
+              slot={kkSlot}
+              scanStatus={kkScanStatus}
+              scanNote={kkScanNote}
+              onSelectFile={(file) => handleSelectImage('kk', file)}
+              onRotate={() => handleRotateImage('kk')}
+              onRetry={() => kkSlot && void runAutoScanForSlot('kk', kkSlot.prepared.dataUrl)}
+              onClear={() => handleClearImage('kk')}
+              onZoom={() => kkSlot && setLightboxUrl(kkSlot.prepared.dataUrl)}
             />
-          </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Status Antrean</label>
-            <select
-              value={form.status_antrean}
-              onChange={(e) =>
-                updateField('status_antrean', e.target.value as ApplicantRecord['status_antrean'])
-              }
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base sm:text-sm focus:border-red-600 focus:outline-none"
-            >
-              {QUEUE_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Petugas / Manager Input</label>
-            <input
-              type="text"
-              value={form.input_by}
-              onChange={(e) => updateField('input_by', e.target.value)}
-              placeholder="Nama Manager KDKMP"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm focus:border-red-600 focus:outline-none"
-            />
-          </div>
-
-          <div className="sm:col-span-2 lg:col-span-3">
-            <label className="mb-1 block text-xs font-bold text-slate-700">Catatan Tambahan</label>
-            <input
-              type="text"
-              value={form.catatan}
-              onChange={(e) => updateField('catatan', e.target.value)}
-              placeholder="Contoh: Titip di warung Pak RT / foto KTP buram sebagian"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base sm:text-sm focus:border-red-600 focus:outline-none"
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* SUBMIT BAR */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 p-3 backdrop-blur-md sm:static sm:rounded-2xl sm:border sm:p-4 sm:shadow-xs">
-        <div className="mx-auto flex max-w-5xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="hidden text-xs text-slate-500 sm:block">
-            Data akan tersimpan aman secara antre (`LockService`) langsung ke Google Spreadsheet.
-          </div>
-          <button
-            type="submit"
-            disabled={isSaving}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-slate-400 sm:w-auto"
-          >
-            {isSaving ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Menyimpan ke Google Spreadsheet...
-              </>
-            ) : (
-              <>
-                <Save className="h-4 w-4" />
-                {editingRecord
-                  ? 'Simpan Perubahan ke Spreadsheet'
-                  : 'Simpan & Lanjut Warga Berikutnya'}
-              </>
+            {(ocrNotes || crossCheck) && (
+              <div className="space-y-2">
+                {ocrNotes && (
+                  <div className="rounded-xl border border-zinc-200 bg-[#F8F8FA] px-3.5 py-2 text-xs text-zinc-600">
+                    <strong className="text-[#141416]">Catatan AI:</strong> {ocrNotes}
+                  </div>
+                )}
+                {crossCheck && (
+                  <div
+                    className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+                      crossCheck.status === 'matched'
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                        : crossCheck.status === 'warning' || crossCheck.status === 'mismatch'
+                          ? 'border-amber-200 bg-amber-50 text-amber-900'
+                          : 'border-zinc-200 bg-[#F8F8FA] text-zinc-600'
+                    }`}
+                  >
+                    {crossCheck.message}
+                  </div>
+                )}
+              </div>
             )}
-          </button>
-        </div>
-      </div>
 
-      {/* IMAGE ZOOM LIGHTBOX */}
+            {(checkingDup || (dupResult?.kk_duplicates?.length || 0) > 0) && (
+              <div className="rounded-2xl border border-amber-300/80 bg-amber-50 p-3.5 text-sm text-amber-950">
+                {checkingDup && (
+                  <div className="flex items-center gap-2 text-xs font-medium text-amber-800">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Mengecek No. KK di Spreadsheet...
+                  </div>
+                )}
+                {(dupResult?.kk_duplicates?.length || 0) > 0 && (
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                    <div className="flex-1">
+                      <p className="text-sm font-bold">No. KK sudah dipakai pendaftar lain:</p>
+                      <ul className="mt-1 list-disc pl-4 text-xs">
+                        {dupResult!.kk_duplicates.map((item) => (
+                          <li key={item.queue_code}>
+                            <strong>{item.nama_lengkap}</strong> (NIK {item.nik}, {item.queue_code},{' '}
+                            {item.status_antrean})
+                          </li>
+                        ))}
+                      </ul>
+                      <label className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 ring-1 ring-amber-300">
+                        <input
+                          type="checkbox"
+                          checked={allowDuplicateKk}
+                          onChange={(e) => setAllowDuplicateKk(e.target.checked)}
+                          className="h-4 w-4 rounded accent-[#CC2331]"
+                        />
+                        Izinkan No. KK sama (pengecualian khusus)
+                      </label>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  <span>No. KK</span>
+                  <span className={`tabular-nums ${form.no_kk.length === 16 ? 'text-emerald-600' : 'text-zinc-400'}`}>
+                    {form.no_kk.length}/16
+                  </span>
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={16}
+                  value={form.no_kk}
+                  onChange={(e) =>
+                    updateField('no_kk', e.target.value.replace(/\D+/g, '').slice(0, 16))
+                  }
+                  placeholder="16 digit (opsional)"
+                  className="kdkmp-field font-mono text-base tabular-nums sm:text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  Kepala Keluarga
+                </label>
+                <input
+                  type="text"
+                  value={form.nama_kepala_keluarga}
+                  onChange={(e) => updateField('nama_kepala_keluarga', e.target.value.toUpperCase())}
+                  placeholder="Opsional"
+                  className="kdkmp-field text-base uppercase sm:text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  Hubungan dlm KK
+                </label>
+                <input
+                  type="text"
+                  value={form.hubungan_pendaftar_kk}
+                  onChange={(e) => updateField('hubungan_pendaftar_kk', e.target.value.toUpperCase())}
+                  placeholder="KEPALA / ISTRI"
+                  className="kdkmp-field text-base uppercase sm:text-sm"
+                />
+              </div>
+            </div>
+
+            <FamilyMembersTable
+              members={form.anggota_keluarga}
+              applicantNik={form.nik}
+              onChange={(members: KkMember[]) =>
+                setForm((prev) => ({
+                  ...prev,
+                  anggota_keluarga: members,
+                  jumlah_anggota_kk: members.length,
+                }))
+              }
+            />
+          </section>
+
+          {/* KEBUTUHAN GAS LPG & KONTAK */}
+          <section className="kdkmp-card space-y-4 p-4 sm:p-5">
+            <div>
+              <h2 className="text-sm font-extrabold text-[#141416] sm:text-base">
+                Kebutuhan Gas LPG & Kontak
+              </h2>
+              <p className="text-[11px] text-zinc-500 sm:text-xs">
+                Ketuk kotak pilihan sesuai kebutuhan warga.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  No. HP / WhatsApp Warga
+                </label>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  value={form.no_hp}
+                  onChange={(e) => updateField('no_hp', e.target.value)}
+                  placeholder="08xxxxxxxxxx"
+                  className="kdkmp-field text-base sm:text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  Jumlah Tabung
+                </label>
+                <div className="inline-flex h-[46px] items-center rounded-2xl border border-[#E4E4E8] bg-[#F8F8FA] p-1">
+                  <button
+                    type="button"
+                    onClick={() => updateField('jumlah_tabung', Math.max(1, form.jumlah_tabung - 1))}
+                    className="flex h-9 w-10 items-center justify-center rounded-xl bg-white text-[#141416] shadow-2xs ring-1 ring-black/[0.05] transition active:scale-[0.95]"
+                  >
+                    <Minus className="h-4 w-4" />
+                  </button>
+                  <span className="w-12 text-center text-base font-extrabold tabular-nums text-[#141416]">
+                    {form.jumlah_tabung}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => updateField('jumlah_tabung', Math.min(10, form.jumlah_tabung + 1))}
+                    className="flex h-9 w-10 items-center justify-center rounded-xl bg-white text-[#141416] shadow-2xs ring-1 ring-black/[0.05] transition active:scale-[0.95]"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Kategori Box Cards */}
+            <div>
+              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                Kategori Pengguna
+              </label>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {USER_CATEGORIES.map((cat) => {
+                  const active = form.kategori_pengguna === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => updateField('kategori_pengguna', cat)}
+                      className={`flex min-h-[46px] items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left text-xs font-bold transition active:scale-[0.98] ${
+                        active
+                          ? 'border-[#CC2331] bg-[#FDF2F3] text-[#CC2331] ring-1 ring-[#CC2331]/15'
+                          : 'border-[#E4E4E8] bg-[#F8F8FA] text-zinc-700 hover:bg-white'
+                      }`}
+                    >
+                      <span>{cat}</span>
+                      <span
+                        className={`flex h-4 w-4 items-center justify-center rounded-md border ${
+                          active
+                            ? 'border-[#CC2331] bg-[#CC2331] text-white'
+                            : 'border-zinc-300 bg-white'
+                        }`}
+                      >
+                        {active && <Check className="h-3 w-3" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Jenis Tabung Box Cards */}
+            <div>
+              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                Jenis Tabung LPG
+              </label>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {LPG_TYPES.map((type) => {
+                  const active = form.jenis_tabung === type;
+                  return (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => updateField('jenis_tabung', type)}
+                      className={`flex min-h-[46px] items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left text-xs font-bold transition active:scale-[0.98] ${
+                        active
+                          ? 'border-[#141416] bg-[#141416] text-white shadow-xs'
+                          : 'border-[#E4E4E8] bg-[#F8F8FA] text-zinc-700 hover:bg-white'
+                      }`}
+                    >
+                      <span>{type}</span>
+                      <span
+                        className={`flex h-4 w-4 items-center justify-center rounded-md border ${
+                          active
+                            ? 'border-white bg-white text-[#141416]'
+                            : 'border-zinc-300 bg-white'
+                        }`}
+                      >
+                        {active && <Check className="h-3 w-3" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  Status Antrean
+                </label>
+                <BoxSelect
+                  value={form.status_antrean}
+                  options={STATUS_OPTIONS.filter((o) => QUEUE_STATUSES.includes(o.value))}
+                  onChange={(val) => updateField('status_antrean', val)}
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  Catatan
+                </label>
+                <input
+                  type="text"
+                  value={form.catatan}
+                  onChange={(e) => updateField('catatan', e.target.value)}
+                  placeholder="Opsional..."
+                  className="kdkmp-field text-base sm:text-sm"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* FROSTED BOTTOM BAR TAHAP 2 */}
+          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-black/[0.06] bg-white/90 px-3.5 py-3 backdrop-blur-xl sm:static sm:rounded-2xl sm:border sm:p-4 sm:shadow-xs">
+            <div className="mx-auto flex max-w-4xl items-center justify-between gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPhase('ktp')}
+                className="inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl border border-zinc-200 bg-white px-4 text-xs font-bold text-[#141416] transition hover:bg-zinc-50 active:scale-[0.98] sm:rounded-xl sm:text-sm"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Kembali
+              </button>
+
+              <button
+                type="submit"
+                disabled={isSaving || kkScanStatus === 'scanning'}
+                className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-6 text-sm font-extrabold text-white shadow-[0_6px_18px_rgba(5,150,105,0.25)] transition hover:bg-emerald-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-zinc-300 sm:flex-none sm:rounded-xl"
+              >
+                {isSaving ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Menyimpan...
+                  </>
+                ) : (
+                  <>
+                    <Save className="h-4 w-4" />
+                    {editingRecord ? 'Simpan Perubahan' : 'Simpan ke Spreadsheet'}
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* LIGHTBOX */}
       {lightboxUrl && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
           onClick={() => setLightboxUrl(null)}
         >
           <div className="relative max-h-[90vh] max-w-4xl" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               onClick={() => setLightboxUrl(null)}
-              className="absolute -right-2 -top-2 rounded-full bg-white p-2 text-slate-900 shadow-lg"
+              className="absolute -right-2 -top-2 rounded-full bg-white p-2 text-[#141416] shadow-lg"
             >
               <X className="h-5 w-5" />
             </button>
             <img
               src={lightboxUrl}
               alt="Preview dokumen"
-              className="max-h-[86vh] w-auto rounded-xl object-contain"
+              className="max-h-[86vh] w-auto rounded-2xl object-contain"
             />
           </div>
         </div>
@@ -1162,84 +1462,130 @@ export function ScanAndInputForm({
   );
 }
 
+function ReadinessChip({ label, ok }: { label: string; ok: boolean }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold ${
+        ok
+          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+          : 'border-zinc-200 bg-[#F8F8FA] text-zinc-500'
+      }`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${ok ? 'bg-emerald-500' : 'bg-zinc-300'}`} />
+      {label}
+    </span>
+  );
+}
+
 interface PhotoUploadCardProps {
-  title: string;
-  subtitle: string;
+  label: string;
+  hint: string;
+  icon: React.ReactNode;
   slot: ImageSlot | null;
+  scanStatus: CardScanStatus;
+  scanNote: string;
   onSelectFile: (file: File | undefined) => void;
   onRotate: () => void;
+  onRetry: () => void;
   onClear: () => void;
   onZoom: () => void;
 }
 
 function PhotoUploadCard({
-  title,
-  subtitle,
+  label,
+  hint,
+  icon,
   slot,
+  scanStatus,
+  scanNote,
   onSelectFile,
   onRotate,
+  onRetry,
   onClear,
   onZoom,
 }: PhotoUploadCardProps) {
   return (
-    <div className="flex flex-col rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-      <div className="mb-2 flex items-start justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-bold text-slate-800">{title}</h3>
-          <p className="text-[11px] text-slate-500">{subtitle}</p>
-        </div>
-        {slot && (
-          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-            {slot.prepared.sizeKb} KB
-          </span>
-        )}
-      </div>
-
+    <div className="rounded-2xl border border-black/[0.05] bg-[#F8F8FA] p-3">
       {slot ? (
         <div className="space-y-2">
-          <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-white">
+          <div className="relative overflow-hidden rounded-2xl border border-zinc-200/80 bg-white">
             <img
               src={slot.prepared.dataUrl}
-              alt={title}
-              className="h-48 w-full cursor-pointer object-contain"
+              alt={label}
               onClick={onZoom}
+              className="h-48 w-full cursor-pointer object-contain sm:h-52"
             />
+            <span className="absolute right-2.5 top-2.5 rounded-full bg-black/65 px-2.5 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs">
+              {slot.prepared.sizeKb} KB
+            </span>
+            {scanStatus === 'scanning' && (
+              <div className="absolute inset-0 flex items-center justify-center bg-white/75 backdrop-blur-[2px]">
+                <span className="inline-flex items-center gap-2 rounded-2xl border border-[#CC2331]/20 bg-white px-4 py-2.5 text-xs font-bold text-[#CC2331] shadow-md">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  {scanNote || 'Membaca otomatis...'}
+                </span>
+              </div>
+            )}
+            <div className="absolute inset-x-3 bottom-2.5 flex items-center justify-center gap-1.5">
+              <button
+                type="button"
+                onClick={onRotate}
+                className="inline-flex items-center gap-1 rounded-full bg-white/95 px-3 py-1.5 text-[11px] font-bold text-[#141416] shadow-md ring-1 ring-black/[0.08] backdrop-blur-xs transition active:scale-[0.96]"
+              >
+                <RotateCw className="h-3 w-3" />
+                Putar
+              </button>
+              <button
+                type="button"
+                onClick={onZoom}
+                className="inline-flex items-center gap-1 rounded-full bg-white/95 px-3 py-1.5 text-[11px] font-bold text-[#141416] shadow-md ring-1 ring-black/[0.08] backdrop-blur-xs transition active:scale-[0.96]"
+              >
+                <Expand className="h-3 w-3" />
+                Zoom
+              </button>
+              <button
+                type="button"
+                onClick={onClear}
+                className="inline-flex items-center justify-center rounded-full bg-white/95 p-1.5 text-red-600 shadow-md ring-1 ring-red-200 backdrop-blur-xs transition active:scale-[0.96]"
+                title="Hapus foto"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onRotate}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-            >
-              <RotateCw className="h-3.5 w-3.5" />
-              Putar 90°
-            </button>
-            <button
-              type="button"
-              onClick={onZoom}
-              className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-            >
-              <Expand className="h-3.5 w-3.5" />
-              Perbesar
-            </button>
-            <button
-              type="button"
-              onClick={onClear}
-              className="inline-flex items-center justify-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
+
+          {scanStatus === 'done' && scanNote && (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              <span className="truncate">{scanNote}</span>
+            </div>
+          )}
+
+          {scanStatus === 'error' && scanNote && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800">
+              <span className="truncate">{scanNote}</span>
+              <button
+                type="button"
+                onClick={onRetry}
+                className="shrink-0 font-bold text-[#CC2331] underline"
+              >
+                Coba lagi
+              </button>
+            </div>
+          )}
         </div>
       ) : (
-        <div className="flex flex-1 flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 bg-white p-4 text-center">
-          <p className="mb-3 text-xs font-medium text-slate-500">
-            Pilih sumber foto dokumen:
-          </p>
-          <div className="flex w-full flex-col gap-2 sm:flex-row">
-            <label className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-red-50 px-3 py-2.5 text-xs font-bold text-red-800 ring-1 ring-red-200 transition hover:bg-red-100">
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-300 bg-white px-4 py-5 text-center">
+          <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-2xl bg-[#F5F5F7]">
+            {icon}
+          </div>
+          <p className="text-xs font-bold text-[#141416]">{label}</p>
+          <p className="mb-3.5 mt-0.5 text-[11px] text-zinc-400">{hint}</p>
+
+          <div className="flex w-full gap-2">
+            <label className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#CC2331] px-3 text-xs font-bold text-white shadow-[0_4px_12px_rgba(204,35,49,0.2)] transition hover:bg-[#B01B27] active:scale-[0.97]">
               <Camera className="h-4 w-4" />
-              Kamera HP
+              Kamera
               <input
                 type="file"
                 accept="image/*"
@@ -1251,8 +1597,8 @@ function PhotoUploadCard({
                 }}
               />
             </label>
-            <label className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2.5 text-xs font-bold text-slate-700 ring-1 ring-slate-200 transition hover:bg-slate-200">
-              <FolderOpen className="h-4 w-4" />
+            <label className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-[#F8F8FA] px-3 text-xs font-bold text-[#141416] transition hover:bg-zinc-100 active:scale-[0.97]">
+              <FolderOpen className="h-4 w-4 text-zinc-500" />
               Galeri / WA
               <input
                 type="file"
