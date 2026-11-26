@@ -24,6 +24,9 @@ import {
 import type { ApplicantRecord, HealthStatus, QueueStatus } from '@/lib/types';
 import { QUEUE_STATUSES } from '@/lib/validators';
 import { BoxSelect, type BoxSelectOption } from './BoxSelect';
+import { LoadingProgressPopup } from './LoadingProgressPopup';
+
+const WAITING_CACHE_KEY = 'kopdes_pakem_waiting_cache_v1';
 
 const STATUS_SELECT_OPTIONS: BoxSelectOption<QueueStatus>[] = [
   { value: 'MENUNGGU', label: 'MENUNGGU', dotClass: 'bg-amber-500' },
@@ -90,6 +93,20 @@ export function WaitingListPanel({
   const [busyCode, setBusyCode] = useState<string | null>(null);
   const [detailRecord, setDetailRecord] = useState<ApplicantRecord | null>(null);
 
+  useEffect(() => {
+    try {
+      const cached = sessionStorage.getItem(WAITING_CACHE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setItems((prev) => (prev.length === 0 ? parsed : prev));
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const loadData = useCallback(async () => {
     if (!health.sheet_configured) return;
     setLoading(true);
@@ -100,7 +117,13 @@ export function WaitingListPanel({
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || 'Gagal memuat data dari Google Spreadsheet.');
       }
-      setItems(Array.isArray(data.items) ? data.items : []);
+      const nextItems = Array.isArray(data.items) ? data.items : [];
+      setItems(nextItems);
+      try {
+        sessionStorage.setItem(WAITING_CACHE_KEY, JSON.stringify(nextItems));
+      } catch {
+        // ignore
+      }
       if (data.spreadsheet_url) setSheetUrl(data.spreadsheet_url);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengambil data.');
@@ -162,11 +185,17 @@ export function WaitingListPanel({
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || 'Gagal memperbarui status.');
       }
-      setItems((prev) =>
-        prev.map((row) =>
+      setItems((prev) => {
+        const next = prev.map((row) =>
           row.queue_code === queueCode ? { ...row, status_antrean: nextStatus } : row
-        )
-      );
+        );
+        try {
+          sessionStorage.setItem(WAITING_CACHE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memperbarui status.');
     } finally {
@@ -191,7 +220,15 @@ export function WaitingListPanel({
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || 'Gagal menghapus data.');
       }
-      setItems((prev) => prev.filter((r) => r.queue_code !== code));
+      setItems((prev) => {
+        const next = prev.filter((r) => r.queue_code !== code);
+        try {
+          sessionStorage.setItem(WAITING_CACHE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menghapus data.');
     } finally {
@@ -643,6 +680,18 @@ export function WaitingListPanel({
           </div>
         </div>
       )}
+
+      <LoadingProgressPopup
+        active={(loading && items.length === 0) || Boolean(busyCode)}
+        kind="sync"
+        title={busyCode ? 'Memperbarui Google Spreadsheet' : 'Memuat Daftar Antrean'}
+        subtitle={
+          busyCode
+            ? `Sedang menyimpan perubahan untuk antrean ${busyCode} ke Google Spreadsheet...`
+            : 'Mengambil data terbaru dari Google Spreadsheet...'
+        }
+        delayMs={3000}
+      />
     </div>
   );
 }

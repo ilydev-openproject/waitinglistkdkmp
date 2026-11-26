@@ -44,6 +44,7 @@ import {
 } from '@/lib/validators';
 import { BoxSelect, type BoxSelectOption } from './BoxSelect';
 import { FamilyMembersTable } from './FamilyMembersTable';
+import { LoadingProgressPopup } from './LoadingProgressPopup';
 
 interface ImageSlot {
   originalDataUrl: string;
@@ -452,7 +453,8 @@ export function ScanAndInputForm({
     setSuccessInfo(null);
     try {
       const originalDataUrl = await readAsDataUrl(file);
-      const prepared = await processImageInBrowser(originalDataUrl, 0);
+      const maxDim = kind === 'ktp' ? 960 : 1180;
+      const prepared = await processImageInBrowser(originalDataUrl, 0, maxDim, 0.72);
       const slot: ImageSlot = { originalDataUrl, rotation: 0, prepared };
       if (kind === 'ktp') setKtpSlot(slot);
       else setKkSlot(slot);
@@ -468,7 +470,8 @@ export function ScanAndInputForm({
     if (!slot) return;
     const nextRot = (slot.rotation + 90) % 360;
     try {
-      const prepared = await processImageInBrowser(slot.originalDataUrl, nextRot);
+      const maxDim = kind === 'ktp' ? 960 : 1180;
+      const prepared = await processImageInBrowser(slot.originalDataUrl, nextRot, maxDim, 0.72);
       const updated: ImageSlot = { ...slot, rotation: nextRot, prepared };
       if (kind === 'ktp') setKtpSlot(updated);
       else setKkSlot(updated);
@@ -1687,6 +1690,44 @@ export function ScanAndInputForm({
           </div>
         </div>
       )}
+
+      {/* POPUP LOADING > 3 DETIK */}
+      <LoadingProgressPopup
+        active={isSaving || ktpScanStatus === 'scanning' || kkScanStatus === 'scanning'}
+        kind={isSaving ? 'upload' : 'scan'}
+        title={
+          isSaving
+            ? ktpSlot || kkSlot
+              ? 'Mengunggah Foto & Menyimpan Data'
+              : 'Menyimpan Data ke Spreadsheet'
+            : ktpScanStatus === 'scanning'
+              ? 'Membaca Foto e-KTP'
+              : 'Membaca Foto Kartu Keluarga'
+        }
+        subtitle={
+          isSaving
+            ? ktpSlot || kkSlot
+              ? 'Mengarsipkan foto ke Google Drive dan mencatat data antrean ke Google Spreadsheet...'
+              : 'Mengirim dan mencatat data antrean warga ke Google Spreadsheet...'
+            : ktpScanStatus === 'scanning'
+              ? 'AI sedang membaca NIK, nama lengkap, alamat, dan wilayah desa pada KTP...'
+              : 'AI sedang mengekstrak No. KK dan tabel daftar anggota keluarga...'
+        }
+        delayMs={3000}
+        secondaryAction={
+          !isSaving && ktpScanStatus === 'scanning' && ktpSlot
+            ? {
+                label: 'Pakai OCR Lokal',
+                onClick: () => void runLocalFallbackForSlot('ktp', ktpSlot.prepared.dataUrl),
+              }
+            : !isSaving && kkScanStatus === 'scanning' && kkSlot
+              ? {
+                  label: 'Pakai OCR Lokal',
+                  onClick: () => void runLocalFallbackForSlot('kk', kkSlot.prepared.dataUrl),
+                }
+              : null
+        }
+      />
     </form>
   );
 }
