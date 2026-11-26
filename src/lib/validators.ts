@@ -135,3 +135,171 @@ export function crossCheckKtpWithKk(
     matched_relation: '',
   };
 }
+
+export interface VillageResidencyCheck {
+  status: 'resident' | 'non_resident' | 'unknown';
+  actualDesa: string;
+  expectedDesa: string;
+  message: string;
+}
+
+export function normalizeDesaName(val: unknown): string {
+  return upperText(val)
+    .replace(/^(DESA|KELURAHAN|KEL\.?|DS\.?)\s+/g, '')
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function checkVillageResidency(
+  desaKelurahan: string,
+  expectedDesa: string
+): VillageResidencyCheck {
+  const actual = normalizeDesaName(desaKelurahan);
+  const expected = normalizeDesaName(expectedDesa);
+
+  if (!expected || !actual) {
+    return {
+      status: 'unknown',
+      actualDesa: actual,
+      expectedDesa: expected,
+      message: '',
+    };
+  }
+
+  if (actual === expected) {
+    return {
+      status: 'resident',
+      actualDesa: actual,
+      expectedDesa: expected,
+      message: `KTP terverifikasi sebagai warga Desa ${expected}.`,
+    };
+  }
+
+  return {
+    status: 'non_resident',
+    actualDesa: actual,
+    expectedDesa: expected,
+    message: `KTP bukan warga Desa ${expected} (terbaca Desa/Kelurahan "${actual}").`,
+  };
+}
+
+export interface KtpKkDiscrepancyResult {
+  status: 'matched' | 'mismatch' | 'incomplete';
+  issues: string[];
+  matched_relation: string;
+}
+
+function normalizeAddressCompare(val: unknown): string {
+  return upperText(val)
+    .replace(/\b(JL\.?|JALAN|DSN\.?|DUSUN|DK\.?|DUKUH)\b/g, ' ')
+    .replace(/[^A-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function checkKtpKkDiscrepancies(params: {
+  ktp: {
+    nik: string;
+    nama_lengkap: string;
+    jenis_kelamin: string;
+    tanggal_lahir: string;
+    alamat: string;
+    rt: string;
+    rw: string;
+    desa_kelurahan: string;
+  };
+  kkMeta?: {
+    alamat?: string;
+    rt?: string;
+    rw?: string;
+    desa_kelurahan?: string;
+  } | null;
+  members: KkMember[];
+}): KtpKkDiscrepancyResult {
+  const { ktp, kkMeta, members } = params;
+  const cleanNik = digitsOnly(ktp.nik);
+  const cleanName = upperText(ktp.nama_lengkap);
+  const cleanGender = normalizeGender(ktp.jenis_kelamin);
+  const cleanDob = normalizeDate(ktp.tanggal_lahir);
+  const issues: string[] = [];
+  let matchedRelation = '';
+
+  const hasMembers = members.length > 0;
+  const hasKkMeta = Boolean(
+    kkMeta && (kkMeta.alamat || kkMeta.rt || kkMeta.rw || kkMeta.desa_kelurahan)
+  );
+
+  if (!cleanNik || (!hasMembers && !hasKkMeta)) {
+    return { status: 'incomplete', issues: [], matched_relation: '' };
+  }
+
+  if (hasMembers) {
+    const matched = members.find((m) => digitsOnly(m.nik) === cleanNik);
+    if (!matched) {
+      issues.push(
+        `NIK KTP (${cleanNik}) tidak ditemukan dalam daftar anggota KK.`
+      );
+    } else {
+      matchedRelation = upperText(matched.hubungan_keluarga);
+      const memberName = upperText(matched.nama_lengkap);
+      if (cleanName && memberName && cleanName !== memberName) {
+        issues.push(`Nama berbeda: KTP "${cleanName}" vs KK "${memberName}".`);
+      }
+      const memberGender = normalizeGender(matched.jenis_kelamin);
+      if (cleanGender && memberGender && cleanGender !== memberGender) {
+        issues.push(
+          `Jenis kelamin berbeda: KTP "${cleanGender}" vs KK "${memberGender}".`
+        );
+      }
+      const memberDob = normalizeDate(matched.tanggal_lahir);
+      if (cleanDob && memberDob && cleanDob !== memberDob) {
+        issues.push(
+          `Tanggal lahir berbeda: KTP "${cleanDob}" vs KK "${memberDob}".`
+        );
+      }
+    }
+  }
+
+  if (kkMeta) {
+    const ktpDesa = normalizeDesaName(ktp.desa_kelurahan);
+    const kkDesa = normalizeDesaName(kkMeta.desa_kelurahan);
+    if (ktpDesa && kkDesa && ktpDesa !== kkDesa) {
+      issues.push(
+        `Desa/Kelurahan berbeda: KTP "${ktpDesa}" vs KK "${kkDesa}".`
+      );
+    }
+
+    const ktpRt = normalizeRtRw(ktp.rt);
+    const kkRt = normalizeRtRw(kkMeta.rt);
+    if (ktpRt && kkRt && ktpRt !== kkRt) {
+      issues.push(`RT berbeda: KTP "${ktpRt}" vs KK "${kkRt}".`);
+    }
+
+    const ktpRw = normalizeRtRw(ktp.rw);
+    const kkRw = normalizeRtRw(kkMeta.rw);
+    if (ktpRw && kkRw && ktpRw !== kkRw) {
+      issues.push(`RW berbeda: KTP "${ktpRw}" vs KK "${kkRw}".`);
+    }
+
+    const ktpAddr = normalizeAddressCompare(ktp.alamat);
+    const kkAddr = normalizeAddressCompare(kkMeta.alamat);
+    if (
+      ktpAddr &&
+      kkAddr &&
+      ktpAddr !== kkAddr &&
+      !ktpAddr.includes(kkAddr) &&
+      !kkAddr.includes(ktpAddr)
+    ) {
+      issues.push(
+        `Alamat berbeda: KTP "${upperText(ktp.alamat)}" vs KK "${upperText(kkMeta.alamat)}".`
+      );
+    }
+  }
+
+  return {
+    status: issues.length > 0 ? 'mismatch' : 'matched',
+    issues,
+    matched_relation: matchedRelation,
+  };
+}

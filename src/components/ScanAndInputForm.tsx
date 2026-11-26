@@ -34,6 +34,8 @@ import type {
   OcrExtractionResponse,
 } from '@/lib/types';
 import {
+  checkKtpKkDiscrepancies,
+  checkVillageResidency,
   crossCheckKtpWithKk,
   LPG_TYPES,
   QUEUE_STATUSES,
@@ -138,11 +140,19 @@ export function ScanAndInputForm({
 
   const [showFullKtpDetails, setShowFullKtpDetails] = useState(false);
   const [crossCheck, setCrossCheck] = useState<CrossCheckResult | null>(null);
+  const [kkMeta, setKkMeta] = useState<{
+    alamat?: string;
+    rt?: string;
+    rw?: string;
+    desa_kelurahan?: string;
+  } | null>(null);
   const [ocrNotes, setOcrNotes] = useState<string>('');
 
   const [dupResult, setDupResult] = useState<DuplicateCheckResponse | null>(null);
   const [checkingDup, setCheckingDup] = useState(false);
   const [allowDuplicateKk, setAllowDuplicateKk] = useState(false);
+  const [allowNonResident, setAllowNonResident] = useState(false);
+  const [allowKkMismatch, setAllowKkMismatch] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -169,7 +179,10 @@ export function ScanAndInputForm({
       setKtpScanNote('');
       setKkScanNote('');
       setCrossCheck(null);
+      setKkMeta(null);
       setOcrNotes('');
+      setAllowNonResident(false);
+      setAllowKkMismatch(false);
       setErrorMsg('');
       setSuccessInfo(null);
       setShowFullKtpDetails(true);
@@ -259,6 +272,18 @@ export function ScanAndInputForm({
   };
 
   const mergeExtraction = (kind: 'ktp' | 'kk', res: OcrExtractionResponse) => {
+    if (kind === 'ktp') {
+      setAllowNonResident(false);
+    } else {
+      setKkMeta({
+        alamat: res.kk.alamat,
+        rt: res.kk.rt,
+        rw: res.kk.rw,
+        desa_kelurahan: res.kk.desa_kelurahan,
+      });
+      setAllowKkMismatch(false);
+    }
+
     setForm((prev) => {
       if (kind === 'ktp') {
         return {
@@ -460,11 +485,14 @@ export function ScanAndInputForm({
       setKtpSlot(null);
       setKtpScanStatus('idle');
       setKtpScanNote('');
+      setAllowNonResident(false);
     } else {
       kkScanReqId.current++;
       setKkSlot(null);
       setKkScanStatus('idle');
       setKkScanNote('');
+      setKkMeta(null);
+      setAllowKkMismatch(false);
     }
   };
 
@@ -480,9 +508,12 @@ export function ScanAndInputForm({
     setKtpScanNote('');
     setKkScanNote('');
     setCrossCheck(null);
+    setKkMeta(null);
     setOcrNotes('');
     setDupResult(null);
     setAllowDuplicateKk(false);
+    setAllowNonResident(false);
+    setAllowKkMismatch(false);
     setErrorMsg('');
     try {
       localStorage.removeItem(DRAFT_STORAGE_KEY);
@@ -508,6 +539,12 @@ export function ScanAndInputForm({
     }
     if (dupResult?.nik_duplicate) {
       setErrorMsg('NIK ini sudah terdaftar di Google Spreadsheet. Periksa peringatan duplikat di atas.');
+      return;
+    }
+    if (residencyCheck.status === 'non_resident' && !allowNonResident) {
+      setErrorMsg(
+        `Validasi KTP: ${residencyCheck.message} Periksa Desa/Kelurahan atau centang konfirmasi pada peringatan di bawah.`
+      );
       return;
     }
 
@@ -537,8 +574,21 @@ export function ScanAndInputForm({
       setErrorMsg('Nama lengkap wajib diisi.');
       return;
     }
+    if (residencyCheck.status === 'non_resident' && !allowNonResident) {
+      setPhase('ktp');
+      setErrorMsg(
+        `Validasi KTP: ${residencyCheck.message} Centang konfirmasi pada Tahap 1 untuk melanjutkan.`
+      );
+      return;
+    }
     if (form.no_kk && form.no_kk.length !== 16) {
       setErrorMsg('No. KK harus tepat 16 digit angka (atau kosongkan jika tidak memakai KK).');
+      return;
+    }
+    if (ktpKkCheck?.status === 'mismatch' && !allowKkMismatch) {
+      setErrorMsg(
+        'Ditemukan ketidaksesuaian data KTP dengan KK. Periksa daftar perbedaan atau centang persetujuan sebelum menyimpan.'
+      );
       return;
     }
 
@@ -582,13 +632,33 @@ export function ScanAndInputForm({
   };
 
   const nikCheck = validateNikInfo(form.nik);
+  const expectedDesa = health.defaults.desa || 'PAKEM';
+  const residencyCheck = checkVillageResidency(form.desa_kelurahan, expectedDesa);
+  const hasKkData = Boolean(
+    kkMeta || form.anggota_keluarga.length > 0 || form.no_kk.trim() || kkSlot
+  );
+  const ktpKkCheck = hasKkData
+    ? checkKtpKkDiscrepancies({
+        ktp: {
+          nik: form.nik,
+          nama_lengkap: form.nama_lengkap,
+          jenis_kelamin: form.jenis_kelamin,
+          tanggal_lahir: form.tanggal_lahir,
+          alamat: form.alamat,
+          rt: form.rt,
+          rw: form.rw,
+          desa_kelurahan: form.desa_kelurahan,
+        },
+        kkMeta,
+        members: form.anggota_keluarga,
+      })
+    : null;
   const ktpValid = form.nik.length === 16 && Boolean(form.nama_lengkap.trim());
   const secondaryDetailValues = [
     form.tempat_lahir,
     form.tanggal_lahir,
     form.jenis_kelamin,
     form.golongan_darah,
-    form.desa_kelurahan,
     form.kecamatan,
     form.kabupaten_kota,
     form.provinsi,
@@ -907,7 +977,66 @@ export function ScanAndInputForm({
                   />
                 </div>
               </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  <span>Desa / Kelurahan (Domisili KTP)</span>
+                  {residencyCheck.status === 'resident' && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 normal-case">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Warga Desa {residencyCheck.expectedDesa}
+                    </span>
+                  )}
+                  {residencyCheck.status === 'non_resident' && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#CC2331] normal-case">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      Bukan Warga Desa {residencyCheck.expectedDesa}
+                    </span>
+                  )}
+                </label>
+                <input
+                  type="text"
+                  value={form.desa_kelurahan}
+                  onChange={(e) => {
+                    setAllowNonResident(false);
+                    updateField('desa_kelurahan', e.target.value.toUpperCase());
+                  }}
+                  placeholder={expectedDesa}
+                  className={`kdkmp-field text-base uppercase sm:text-sm ${
+                    residencyCheck.status === 'non_resident'
+                      ? '!border-red-400 !bg-red-50/50 text-red-950 focus:!border-[#CC2331]'
+                      : ''
+                  }`}
+                />
+              </div>
             </div>
+
+            {/* ALERT KTP BUKAN WARGA DESA */}
+            {residencyCheck.status === 'non_resident' && (
+              <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-red-300 bg-red-50 p-3.5 text-red-950">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#CC2331]" />
+                <div className="flex-1">
+                  <p className="text-sm font-extrabold text-[#CC2331]">
+                    Peringatan: KTP Bukan Warga Desa {residencyCheck.expectedDesa}!
+                  </p>
+                  <p className="mt-0.5 text-xs text-red-900">
+                    Desa/Kelurahan pada KTP tercatat{' '}
+                    <strong>&ldquo;{residencyCheck.actualDesa}&rdquo;</strong>, bukan warga Desa{' '}
+                    <strong>{residencyCheck.expectedDesa}</strong>. Periksa kembali foto KTP atau
+                    konfirmasi jika memang diizinkan mendaftar.
+                  </p>
+                  <label className="mt-2.5 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-red-950 ring-1 ring-red-300">
+                    <input
+                      type="checkbox"
+                      checked={allowNonResident}
+                      onChange={(e) => setAllowNonResident(e.target.checked)}
+                      className="h-4 w-4 rounded accent-[#CC2331]"
+                    />
+                    Izinkan tetap lanjut (pengecualian warga luar Desa {residencyCheck.expectedDesa})
+                  </label>
+                </div>
+              </div>
+            )}
 
             {/* COLLAPSIBLE FULL KTP DETAILS */}
             <div className="mt-4 border-t border-zinc-100 pt-3.5">
@@ -995,17 +1124,6 @@ export function ScanAndInputForm({
                         className="kdkmp-field text-base uppercase sm:text-sm"
                       />
                     </div>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                      Desa / Kelurahan
-                    </label>
-                    <input
-                      type="text"
-                      value={form.desa_kelurahan}
-                      onChange={(e) => updateField('desa_kelurahan', e.target.value.toUpperCase())}
-                      className="kdkmp-field text-base uppercase sm:text-sm"
-                    />
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
@@ -1108,6 +1226,10 @@ export function ScanAndInputForm({
               <div className="hidden items-center gap-2 text-xs sm:flex">
                 <ReadinessChip label="NIK 16 digit" ok={form.nik.length === 16} />
                 <ReadinessChip label="Nama KTP" ok={Boolean(form.nama_lengkap.trim())} />
+                <ReadinessChip
+                  label={`Warga ${residencyCheck.expectedDesa || 'PAKEM'}`}
+                  ok={residencyCheck.status !== 'non_resident'}
+                />
               </div>
 
               <button
@@ -1127,11 +1249,25 @@ export function ScanAndInputForm({
       {phase === 'kk' && (
         <>
           {/* RINGKASAN KTP TERVALIDASI */}
-          <section className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200/90 bg-emerald-50/80 px-4 py-3">
+          <section
+            className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 ${
+              residencyCheck.status === 'non_resident'
+                ? 'border-amber-300 bg-amber-50/90'
+                : 'border-emerald-200/90 bg-emerald-50/80'
+            }`}
+          >
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                KTP Tervalidasi
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  KTP Tervalidasi
+                </span>
+                {residencyCheck.status === 'non_resident' && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-extrabold text-[#CC2331]">
+                    <AlertTriangle className="h-3 w-3" />
+                    Luar Desa {residencyCheck.expectedDesa} ({residencyCheck.actualDesa})
+                  </span>
+                )}
               </div>
               <p className="mt-0.5 truncate text-sm font-extrabold text-[#141416]">
                 {form.nama_lengkap}
@@ -1143,7 +1279,7 @@ export function ScanAndInputForm({
             <button
               type="button"
               onClick={() => setPhase('ktp')}
-              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-white px-3 py-2 text-xs font-bold text-emerald-800 shadow-2xs ring-1 ring-emerald-200 transition hover:bg-emerald-50 active:scale-[0.97]"
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-white px-3 py-2 text-xs font-bold text-zinc-800 shadow-2xs ring-1 ring-black/[0.08] transition hover:bg-zinc-50 active:scale-[0.97]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Ubah
@@ -1196,14 +1332,47 @@ export function ScanAndInputForm({
               onZoom={() => kkSlot && setLightboxUrl(kkSlot.prepared.dataUrl)}
             />
 
-            {(ocrNotes || crossCheck) && (
+            {(ocrNotes || crossCheck || ktpKkCheck) && (
               <div className="space-y-2">
                 {ocrNotes && (
                   <div className="rounded-xl border border-zinc-200 bg-[#F8F8FA] px-3.5 py-2 text-xs text-zinc-600">
                     <strong className="text-[#141416]">Catatan AI:</strong> {ocrNotes}
                   </div>
                 )}
-                {crossCheck && (
+
+                {ktpKkCheck?.status === 'mismatch' ? (
+                  <div className="flex items-start gap-2.5 rounded-2xl border border-red-300 bg-red-50 p-3.5 text-red-950">
+                    <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#CC2331]" />
+                    <div className="flex-1">
+                      <p className="text-sm font-extrabold text-[#CC2331]">
+                        Ketidaksesuaian Data KTP dengan KK ({ktpKkCheck.issues.length} perbedaan)
+                      </p>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-red-900">
+                        {ktpKkCheck.issues.map((issue, idx) => (
+                          <li key={idx}>{issue}</li>
+                        ))}
+                      </ul>
+                      <label className="mt-2.5 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-red-950 ring-1 ring-red-300">
+                        <input
+                          type="checkbox"
+                          checked={allowKkMismatch}
+                          onChange={(e) => setAllowKkMismatch(e.target.checked)}
+                          className="h-4 w-4 rounded accent-[#CC2331]"
+                        />
+                        Tetap simpan meskipun data KTP &amp; KK berbeda
+                      </label>
+                    </div>
+                  </div>
+                ) : ktpKkCheck?.status === 'matched' ? (
+                  <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-900">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <span>
+                      Data KTP &amp; KK sesuai
+                      {ktpKkCheck.matched_relation ? ` (${ktpKkCheck.matched_relation})` : ''}. NIK,
+                      identitas, dan data wilayah cocok.
+                    </span>
+                  </div>
+                ) : crossCheck ? (
                   <div
                     className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
                       crossCheck.status === 'matched'
@@ -1215,7 +1384,7 @@ export function ScanAndInputForm({
                   >
                     {crossCheck.message}
                   </div>
-                )}
+                ) : null}
               </div>
             )}
 
