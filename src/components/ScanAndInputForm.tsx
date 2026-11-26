@@ -325,21 +325,35 @@ export function ScanAndInputForm({
     setStatus('scanning');
     setNote(health.gemini_configured ? 'Membaca AI...' : 'Membaca OCR...');
 
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 24000);
+
     try {
       let result: OcrExtractionResponse;
       if (health.gemini_configured) {
         const res = await fetch('/api/ocr', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify(
             kind === 'ktp' ? { ktp_image: dataUrl } : { kk_image: dataUrl }
           ),
         });
-        const data = await res.json();
-        if (!res.ok || !data?.ok) {
-          throw new Error(data?.error || 'Gagal membaca foto dengan AI.');
+        const rawText = await res.text();
+        let data: Record<string, unknown> | null = null;
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          throw new Error(
+            res.status === 504 || res.status === 502
+              ? 'Server terlalu lama merespons. Coba ulangi atau klik Pakai OCR Lokal.'
+              : 'Respons server pembacaan foto tidak lengkap. Coba lagi atau pakai OCR Lokal.'
+          );
         }
-        result = data as OcrExtractionResponse;
+        if (!res.ok || !data?.ok) {
+          throw new Error(String(data?.error || 'Gagal membaca foto dengan AI.'));
+        }
+        result = data as unknown as OcrExtractionResponse;
       } else {
         result = await runLocalOcrFallback(
           kind === 'ktp' ? dataUrl : null,
@@ -362,8 +376,48 @@ export function ScanAndInputForm({
       }
     } catch (err) {
       if (!isCurrent()) return;
+      const rawMsg = err instanceof Error ? err.message : String(err ?? '');
+      const lower = rawMsg.toLowerCase();
+      let friendly = rawMsg || 'Gagal membaca foto.';
+      if (
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        lower.includes('abort') ||
+        lower.includes('timeout')
+      ) {
+        friendly = 'Waktu pembacaan habis. Silakan coba lagi atau klik Pakai OCR Lokal.';
+      } else if (lower.includes('failed to fetch') || lower.includes('load failed') || lower.includes('network')) {
+        friendly = 'Koneksi internet terganggu saat mengirim foto. Coba lagi atau pakai OCR Lokal.';
+      }
       setStatus('error');
-      setNote(err instanceof Error ? err.message : 'Gagal membaca foto.');
+      setNote(friendly);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const runLocalFallbackForSlot = async (kind: 'ktp' | 'kk', dataUrl: string) => {
+    const reqId =
+      kind === 'ktp' ? ++ktpScanReqId.current : ++kkScanReqId.current;
+    const setStatus = kind === 'ktp' ? setKtpScanStatus : setKkScanStatus;
+    const setNote = kind === 'ktp' ? setKtpScanNote : setKkScanNote;
+    const isCurrent = () =>
+      kind === 'ktp' ? ktpScanReqId.current === reqId : kkScanReqId.current === reqId;
+
+    setStatus('scanning');
+    setNote('Membaca OCR Lokal...');
+    try {
+      const result = await runLocalOcrFallback(
+        kind === 'ktp' ? dataUrl : null,
+        kind === 'kk' ? dataUrl : null
+      );
+      if (!isCurrent()) return;
+      mergeExtraction(kind, result);
+      setStatus('done');
+      setNote('Terbaca OCR Lokal (periksa ulang field)');
+    } catch (err) {
+      if (!isCurrent()) return;
+      setStatus('error');
+      setNote(err instanceof Error ? err.message : 'OCR lokal gagal.');
     }
   };
 
@@ -703,6 +757,9 @@ export function ScanAndInputForm({
               onSelectFile={(file) => handleSelectImage('ktp', file)}
               onRotate={() => handleRotateImage('ktp')}
               onRetry={() => ktpSlot && void runAutoScanForSlot('ktp', ktpSlot.prepared.dataUrl)}
+              onFallbackLocal={() =>
+                ktpSlot && void runLocalFallbackForSlot('ktp', ktpSlot.prepared.dataUrl)
+              }
               onClear={() => handleClearImage('ktp')}
               onZoom={() => ktpSlot && setLightboxUrl(ktpSlot.prepared.dataUrl)}
             />
@@ -1132,6 +1189,9 @@ export function ScanAndInputForm({
               onSelectFile={(file) => handleSelectImage('kk', file)}
               onRotate={() => handleRotateImage('kk')}
               onRetry={() => kkSlot && void runAutoScanForSlot('kk', kkSlot.prepared.dataUrl)}
+              onFallbackLocal={() =>
+                kkSlot && void runLocalFallbackForSlot('kk', kkSlot.prepared.dataUrl)
+              }
               onClear={() => handleClearImage('kk')}
               onZoom={() => kkSlot && setLightboxUrl(kkSlot.prepared.dataUrl)}
             />
@@ -1487,6 +1547,7 @@ interface PhotoUploadCardProps {
   onSelectFile: (file: File | undefined) => void;
   onRotate: () => void;
   onRetry: () => void;
+  onFallbackLocal: () => void;
   onClear: () => void;
   onZoom: () => void;
 }
@@ -1501,6 +1562,7 @@ function PhotoUploadCard({
   onSelectFile,
   onRotate,
   onRetry,
+  onFallbackLocal,
   onClear,
   onZoom,
 }: PhotoUploadCardProps) {
@@ -1562,15 +1624,24 @@ function PhotoUploadCard({
           )}
 
           {scanStatus === 'error' && scanNote && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800">
-              <span className="truncate">{scanNote}</span>
-              <button
-                type="button"
-                onClick={onRetry}
-                className="shrink-0 font-bold text-[#CC2331] underline"
-              >
-                Coba lagi
-              </button>
+            <div className="space-y-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-900">
+              <p className="break-words leading-relaxed">{scanNote}</p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={onRetry}
+                  className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-[#CC2331] ring-1 ring-red-200 hover:bg-red-100"
+                >
+                  Coba Lagi AI
+                </button>
+                <button
+                  type="button"
+                  onClick={onFallbackLocal}
+                  className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-[#141416] ring-1 ring-zinc-200 hover:bg-zinc-100"
+                >
+                  Pakai OCR Lokal
+                </button>
+              </div>
             </div>
           )}
         </div>

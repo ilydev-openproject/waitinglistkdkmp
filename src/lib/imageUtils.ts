@@ -23,8 +23,8 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 export async function processImageInBrowser(
   source: File | string,
   rotationDeg = 0,
-  maxDimension = 1550,
-  quality = 0.82
+  maxDimension = 1200,
+  quality = 0.78
 ): Promise<PreparedImage> {
   const srcUrl =
     typeof source === 'string'

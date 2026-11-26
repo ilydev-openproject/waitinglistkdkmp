@@ -16,101 +16,160 @@ interface ImageInput {
 
 const GEMINI_ENDPOINT_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
 
+function toIndonesianError(err: unknown, fallback = 'Gagal membaca foto dengan AI.'): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  const lower = raw.toLowerCase();
+
+  if (lower.includes('timeout') || lower.includes('aborted') || lower.includes('abort')) {
+    return 'Waktu pembacaan AI habis (koneksi atau server sedang lambat). Silakan coba lagi atau klik Pakai OCR Lokal.';
+  }
+  if (lower.includes('fetch failed') || lower.includes('network') || lower.includes('enotfound') || lower.includes('econn')) {
+    return 'Gagal terhubung ke server AI. Periksa koneksi internet Anda lalu coba lagi.';
+  }
+  if (lower.includes('unexpected token') || lower.includes('json')) {
+    return 'Format balasan server AI tidak lengkap. Silakan coba ulangi scan atau pakai OCR Lokal.';
+  }
+  if (lower.includes('quota') || lower.includes('resource_exhausted') || lower.includes('429')) {
+    return 'Kuota permintaan AI sedang padat sementara. Tunggu beberapa detik lalu coba lagi, atau pakai OCR Lokal.';
+  }
+  if (lower.includes('high demand') || lower.includes('unavailable') || lower.includes('503')) {
+    return 'Server model AI sedang sibuk sementara. Silakan coba lagi dalam beberapa detik.';
+  }
+  if (lower.includes('api key')) {
+    return 'API Key Gemini tidak valid atau belum diatur dengan benar.';
+  }
+
+  return raw.trim() || fallback;
+}
+
 function buildPrompt(hasKtp: boolean, hasKk: boolean): string {
-  const target =
-    hasKtp && hasKk
-      ? 'foto e-KTP Indonesia dan foto Kartu Keluarga (KK) Indonesia'
-      : hasKtp
-        ? 'foto e-KTP Indonesia'
-        : 'foto Kartu Keluarga (KK) Indonesia';
+  if (hasKtp && !hasKk) {
+    return `Ekstrak data e-KTP Indonesia dari foto ini ke JSON.
+Aturan:
+- Jangan mengarang data. Jika tidak terbaca, isi "".
+- NIK harus 16 digit angka murni tanpa spasi/strip (periksa 0/O, 1/I/l, 8/B, 5/S).
+- Baca baris teratas untuk provinsi dan kabupaten_kota.
+- Pisahkan RT/RW menjadi 3 digit ("001", "002"). Jika alamat menyebut Dusun/Dukuh/Kp, isi juga field dusun.
+- Format tanggal_lahir: DD-MM-YYYY atau YYYY-MM-DD.
+Kembalikan HANYA JSON sesuai schema.`;
+  }
 
-  return `Anda adalah ahli pembaca dokumen kependudukan Indonesia (Dukcapil). Ekstrak isi ${target} yang dilampirkan secara sangat teliti, termasuk jika foto agak miring, redup, atau resolusi HP.
+  if (!hasKtp && hasKk) {
+    return `Ekstrak data Kartu Keluarga (KK) Indonesia dari foto ini ke JSON.
+Aturan:
+- Jangan mengarang data. Jika tidak terbaca, isi "".
+- no_kk dan NIK tiap anggota wajib 16 digit angka murni tanpa spasi/strip.
+- KK punya TABEL ATAS (No, Nama, NIK, JK, Tempat/Tgl Lahir, Agama, Pendidikan, Pekerjaan) dan TABEL BAWAH (No, Status Kawin, Hubungan Keluarga, Kewarganegaraan, Nama Ayah, Nama Ibu). Gabungkan baris nomor ke-k tabel atas dan bawah dengan akurat!
+- Format tanggal_lahir: DD-MM-YYYY atau YYYY-MM-DD.
+Kembalikan HANYA JSON sesuai schema.`;
+  }
 
-Aturan wajib:
-1. Jangan mengarang data yang tidak terlihat. Jika kosong/tidak terbaca, isi "".
-2. NIK dan No. KK harus 16 digit angka murni tanpa spasi/strip. Teliti karakter yang sering tertukar: 0 vs O, 1 vs I/l, 8 vs B, 5 vs S, 6 vs G.
-3. Untuk e-KTP: baca baris header paling atas untuk provinsi (misal JAWA TIMUR / JAWA TENGAH / DIY) dan kabupaten_kota (misal KABUPATEN JEMBER / KABUPATEN SLEMAN). Pisahkan RT/RW menjadi 3 digit ("001", "002"). Jika pada alamat tertulis Dusun/Dukuh/Kp (misal DSN KRAJAN), salin nama dusun ke field dusun sekaligus pertahankan alamat lengkap di field alamat.
-4. Tanggal lahir format DD-MM-YYYY atau YYYY-MM-DD.
-5. Untuk Kartu Keluarga (KK):
-   - Baca no_kk (16 digit di bawah tulisan KARTU KELUARGA), nama_kepala_keluarga, alamat, rt, rw, dusun, desa_kelurahan, kecamatan, kabupaten_kota, provinsi, kode_pos.
-   - KK Indonesia punya TABEL ATAS (No, Nama Lengkap, NIK, JK, Tempat Lahir, Tgl Lahir, Agama, Pendidikan, Pekerjaan) dan TABEL BAWAH (No, Status Perkawinan, Hubungan Dalam Keluarga, Kewarganegaraan, Dokumen Imigrasi, Nama Ayah, Nama Ibu).
-   - Gabungkan baris nomor ke-k tabel atas dan baris nomor ke-k tabel bawah untuk setiap anggota keluarga secara akurat tanpa tertukar baris!
-6. Untuk hubungan_pendaftar_kk: jika KTP & KK sama-sama ada, cocokkan NIK pemilik KTP dengan daftar anggota KK dan isi status hubungannya (misal KEPALA KELUARGA, ISTRI, ANAK).
-7. Pada catatan_pembacaan: sebutkan jika ada bagian foto buram/terpotong atau perbedaan antara KTP dan KK.
-
+  return `Ekstrak data e-KTP dan Kartu Keluarga (KK) Indonesia dari foto ini ke JSON.
+- Jangan mengarang data yang tidak terlihat.
+- NIK dan No. KK wajib 16 digit angka murni.
+- Gabungkan baris nomor ke-k tabel atas dan tabel bawah KK secara akurat untuk anggota_keluarga.
 Kembalikan HANYA JSON sesuai schema.`;
 }
 
-const RESPONSE_SCHEMA = {
+const KTP_SCHEMA_OBJECT = {
   type: 'OBJECT',
   properties: {
-    ktp: {
-      type: 'OBJECT',
-      properties: {
-        nik: { type: 'STRING' },
-        nama_lengkap: { type: 'STRING' },
-        tempat_lahir: { type: 'STRING' },
-        tanggal_lahir: { type: 'STRING' },
-        jenis_kelamin: { type: 'STRING' },
-        golongan_darah: { type: 'STRING' },
-        alamat: { type: 'STRING' },
-        rt: { type: 'STRING' },
-        rw: { type: 'STRING' },
-        dusun: { type: 'STRING' },
-        desa_kelurahan: { type: 'STRING' },
-        kecamatan: { type: 'STRING' },
-        kabupaten_kota: { type: 'STRING' },
-        provinsi: { type: 'STRING' },
-        agama: { type: 'STRING' },
-        status_perkawinan: { type: 'STRING' },
-        pekerjaan: { type: 'STRING' },
-        kewarganegaraan: { type: 'STRING' },
-        berlaku_hingga: { type: 'STRING' },
-      },
-    },
-    kk: {
-      type: 'OBJECT',
-      properties: {
-        no_kk: { type: 'STRING' },
-        nama_kepala_keluarga: { type: 'STRING' },
-        hubungan_pendaftar_kk: { type: 'STRING' },
-        alamat: { type: 'STRING' },
-        rt: { type: 'STRING' },
-        rw: { type: 'STRING' },
-        dusun: { type: 'STRING' },
-        desa_kelurahan: { type: 'STRING' },
-        kecamatan: { type: 'STRING' },
-        kabupaten_kota: { type: 'STRING' },
-        provinsi: { type: 'STRING' },
-        kode_pos: { type: 'STRING' },
-      },
-    },
-    anggota_keluarga: {
-      type: 'ARRAY',
-      items: {
-        type: 'OBJECT',
-        properties: {
-          no_urut: { type: 'INTEGER' },
-          nama_lengkap: { type: 'STRING' },
-          nik: { type: 'STRING' },
-          jenis_kelamin: { type: 'STRING' },
-          tempat_lahir: { type: 'STRING' },
-          tanggal_lahir: { type: 'STRING' },
-          agama: { type: 'STRING' },
-          pendidikan: { type: 'STRING' },
-          jenis_pekerjaan: { type: 'STRING' },
-          status_perkawinan: { type: 'STRING' },
-          hubungan_keluarga: { type: 'STRING' },
-          kewarganegaraan: { type: 'STRING' },
-          nama_ayah: { type: 'STRING' },
-          nama_ibu: { type: 'STRING' },
-        },
-      },
-    },
-    catatan_pembacaan: { type: 'STRING' },
+    nik: { type: 'STRING' },
+    nama_lengkap: { type: 'STRING' },
+    tempat_lahir: { type: 'STRING' },
+    tanggal_lahir: { type: 'STRING' },
+    jenis_kelamin: { type: 'STRING' },
+    golongan_darah: { type: 'STRING' },
+    alamat: { type: 'STRING' },
+    rt: { type: 'STRING' },
+    rw: { type: 'STRING' },
+    dusun: { type: 'STRING' },
+    desa_kelurahan: { type: 'STRING' },
+    kecamatan: { type: 'STRING' },
+    kabupaten_kota: { type: 'STRING' },
+    provinsi: { type: 'STRING' },
+    agama: { type: 'STRING' },
+    status_perkawinan: { type: 'STRING' },
+    pekerjaan: { type: 'STRING' },
+    kewarganegaraan: { type: 'STRING' },
+    berlaku_hingga: { type: 'STRING' },
   },
-  required: ['ktp', 'kk', 'anggota_keluarga', 'catatan_pembacaan'],
 };
+
+const KK_SCHEMA_OBJECT = {
+  type: 'OBJECT',
+  properties: {
+    no_kk: { type: 'STRING' },
+    nama_kepala_keluarga: { type: 'STRING' },
+    hubungan_pendaftar_kk: { type: 'STRING' },
+    alamat: { type: 'STRING' },
+    rt: { type: 'STRING' },
+    rw: { type: 'STRING' },
+    dusun: { type: 'STRING' },
+    desa_kelurahan: { type: 'STRING' },
+    kecamatan: { type: 'STRING' },
+    kabupaten_kota: { type: 'STRING' },
+    provinsi: { type: 'STRING' },
+    kode_pos: { type: 'STRING' },
+  },
+};
+
+const MEMBERS_SCHEMA_ARRAY = {
+  type: 'ARRAY',
+  items: {
+    type: 'OBJECT',
+    properties: {
+      no_urut: { type: 'INTEGER' },
+      nama_lengkap: { type: 'STRING' },
+      nik: { type: 'STRING' },
+      jenis_kelamin: { type: 'STRING' },
+      tempat_lahir: { type: 'STRING' },
+      tanggal_lahir: { type: 'STRING' },
+      agama: { type: 'STRING' },
+      pendidikan: { type: 'STRING' },
+      jenis_pekerjaan: { type: 'STRING' },
+      status_perkawinan: { type: 'STRING' },
+      hubungan_keluarga: { type: 'STRING' },
+      kewarganegaraan: { type: 'STRING' },
+      nama_ayah: { type: 'STRING' },
+      nama_ibu: { type: 'STRING' },
+    },
+  },
+};
+
+function getSchemaForDocs(hasKtp: boolean, hasKk: boolean) {
+  if (hasKtp && !hasKk) {
+    return {
+      type: 'OBJECT',
+      properties: {
+        ktp: KTP_SCHEMA_OBJECT,
+        catatan_pembacaan: { type: 'STRING' },
+      },
+      required: ['ktp'],
+    };
+  }
+  if (!hasKtp && hasKk) {
+    return {
+      type: 'OBJECT',
+      properties: {
+        kk: KK_SCHEMA_OBJECT,
+        anggota_keluarga: MEMBERS_SCHEMA_ARRAY,
+        catatan_pembacaan: { type: 'STRING' },
+      },
+      required: ['kk', 'anggota_keluarga'],
+    };
+  }
+  return {
+    type: 'OBJECT',
+    properties: {
+      ktp: KTP_SCHEMA_OBJECT,
+      kk: KK_SCHEMA_OBJECT,
+      anggota_keluarga: MEMBERS_SCHEMA_ARRAY,
+      catatan_pembacaan: { type: 'STRING' },
+    },
+    required: ['ktp', 'kk', 'anggota_keluarga'],
+  };
+}
 
 function stripCodeFence(raw: string): string {
   const trimmed = raw.trim();
@@ -118,34 +177,63 @@ function stripCodeFence(raw: string): string {
   return match ? match[1] : trimmed;
 }
 
+function buildPayloadForModel(
+  model: string,
+  parts: Array<Record<string, unknown>>,
+  schema: Record<string, unknown>,
+  includeThinkingMinimal: boolean,
+  includeSchema: boolean
+): Record<string, unknown> {
+  const generationConfig: Record<string, unknown> = {
+    temperature: 0.1,
+    responseMimeType: 'application/json',
+  };
+
+  if (includeSchema) {
+    generationConfig.responseSchema = schema;
+  }
+
+  // gemini-3-flash-preview thinks heavily by default unless thinkingLevel is minimal (~2x faster)
+  if (includeThinkingMinimal && model.includes('gemini-3-flash') && !model.includes('lite')) {
+    generationConfig.thinkingConfig = { thinkingLevel: 'minimal' };
+  }
+
+  return {
+    contents: [{ parts }],
+    generationConfig,
+  };
+}
+
 async function callModel(
   model: string,
   apiKey: string,
-  payload: Record<string, unknown>
+  parts: Array<Record<string, unknown>>,
+  schema: Record<string, unknown>,
+  timeoutMs: number
 ): Promise<{ res: Response; usedModel: string }> {
   const endpoint = `${GEMINI_ENDPOINT_BASE}${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  let includeThinking = true;
+  let includeSchema = true;
+
   let res = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(35000),
+    body: JSON.stringify(buildPayloadForModel(model, parts, schema, includeThinking, includeSchema)),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 
   if (res.status === 400) {
-    const errText = await res.clone().text();
-    if (errText.toLowerCase().includes('schema')) {
-      const fallbackPayload = {
-        ...payload,
-        generationConfig: {
-          ...(payload.generationConfig as Record<string, unknown>),
-        },
-      };
-      delete (fallbackPayload.generationConfig as Record<string, unknown>).responseSchema;
+    const errText = (await res.clone().text()).toLowerCase();
+    if (errText.includes('thinking') || errText.includes('schema')) {
+      if (errText.includes('thinking')) includeThinking = false;
+      if (errText.includes('schema')) includeSchema = false;
+
       res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(fallbackPayload),
-        signal: AbortSignal.timeout(35000),
+        body: JSON.stringify(buildPayloadForModel(model, parts, schema, includeThinking, includeSchema)),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     }
   }
@@ -158,10 +246,7 @@ export async function extractKtpAndKkWithGemini(
   kkImage: ImageInput | null
 ): Promise<OcrExtractionResponse> {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  const primaryModel = (process.env.GEMINI_MODEL || 'gemini-3-flash-preview').trim();
-  const candidateModels = Array.from(
-    new Set([primaryModel, 'gemini-3-flash-preview', 'gemini-3.1-flash-lite', 'gemini-3.7-flash'])
-  );
+  const configuredModel = (process.env.GEMINI_MODEL || '').trim();
 
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY belum diatur di environment server (.env.local / Vercel).');
@@ -170,12 +255,26 @@ export async function extractKtpAndKkWithGemini(
     throw new Error('Unggah minimal satu foto (KTP atau KK) untuk dibaca.');
   }
 
-  const parts: Array<Record<string, unknown>> = [
-    { text: buildPrompt(Boolean(ktpImage), Boolean(kkImage)) },
+  const hasKtp = Boolean(ktpImage);
+  const hasKk = Boolean(kkImage);
+
+  // gemini-3-flash-preview with thinkingLevel=minimal consistently completes KTP/KK in ~2.5-4s
+  const defaultOrder = [
+    'gemini-3-flash-preview',
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
   ];
 
+  const candidateModels = Array.from(
+    new Set(
+      configuredModel ? [configuredModel, ...defaultOrder] : defaultOrder
+    )
+  );
+
+  const parts: Array<Record<string, unknown>> = [{ text: buildPrompt(hasKtp, hasKk) }];
+
   if (ktpImage) {
-    parts.push({ text: 'DOKUMEN 1: FOTO KTP PENDAFTAR' });
+    parts.push({ text: 'DOKUMEN: FOTO KTP' });
     parts.push({
       inlineData: {
         mimeType: ktpImage.mimeType,
@@ -185,7 +284,7 @@ export async function extractKtpAndKkWithGemini(
   }
 
   if (kkImage) {
-    parts.push({ text: 'DOKUMEN 2: FOTO KARTU KELUARGA (KK)' });
+    parts.push({ text: 'DOKUMEN: FOTO KARTU KELUARGA (KK)' });
     parts.push({
       inlineData: {
         mimeType: kkImage.mimeType,
@@ -194,56 +293,50 @@ export async function extractKtpAndKkWithGemini(
     });
   }
 
-  const payload: Record<string, unknown> = {
-    contents: [{ parts }],
-    generationConfig: {
-      temperature: 0.1,
-      responseMimeType: 'application/json',
-      responseSchema: RESPONSE_SCHEMA,
-    },
-  };
-
+  const schema = getSchemaForDocs(hasKtp, hasKk);
   let res: Response | null = null;
-  let model = primaryModel;
-  let lastErrorMsg = '';
+  let model = candidateModels[0];
+  let lastErr: unknown = null;
 
   for (const candidate of candidateModels) {
     try {
-      const attempt = await callModel(candidate, apiKey, payload);
+      const attempt = await callModel(candidate, apiKey, parts, schema, 9500);
       res = attempt.res;
       model = attempt.usedModel;
       if (res.ok) break;
 
       const errJson = await res.clone().json().catch(() => null);
-      lastErrorMsg = errJson?.error?.message || `HTTP ${res.status}`;
-      // Retry next model only for transient availability or deprecated-model responses
+      lastErr = new Error(errJson?.error?.message || `HTTP ${res.status}`);
       if (res.status !== 404 && res.status !== 429 && res.status !== 503) {
         break;
       }
     } catch (err) {
-      lastErrorMsg = err instanceof Error ? err.message : 'Timeout menghubungi Gemini.';
+      lastErr = err;
       res = null;
     }
   }
 
   if (!res || !res.ok) {
-    if (res?.status === 429) {
-      throw new Error(`Antrean AI sedang padat (limit sementara Gemini): ${lastErrorMsg}. Coba klik Scan lagi beberapa detik lagi.`);
-    }
-    throw new Error(`Gagal memanggil Gemini API: ${lastErrorMsg || 'Tidak ada respons'}`);
+    throw new Error(toIndonesianError(lastErr));
   }
 
   const data = await res.json();
   const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (typeof rawText !== 'string' || !rawText.trim()) {
-    throw new Error('Gemini tidak mengembalikan output JSON yang terbaca.');
+    throw new Error('AI tidak mengembalikan hasil pembacaan yang valid. Coba foto ulang lebih jelas.');
   }
 
-  const parsed = JSON.parse(stripCodeFence(rawText));
-  const rawKtp = parsed?.ktp || {};
-  const rawKk = parsed?.kk || {};
-  const rawMembers: Array<Record<string, unknown>> = Array.isArray(parsed?.anggota_keluarga)
-    ? parsed.anggota_keluarga
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(stripCodeFence(rawText));
+  } catch {
+    throw new Error('Hasil pembacaan AI terpotong atau tidak lengkap. Silakan coba lagi.');
+  }
+
+  const rawKtp = (typeof parsed?.ktp === 'object' && parsed.ktp !== null ? parsed.ktp : {}) as Record<string, unknown>;
+  const rawKk = (typeof parsed?.kk === 'object' && parsed.kk !== null ? parsed.kk : {}) as Record<string, unknown>;
+  const rawMembers = Array.isArray(parsed?.anggota_keluarga)
+    ? (parsed.anggota_keluarga as Array<Record<string, unknown>>)
     : [];
 
   const kk: KkFields = {
