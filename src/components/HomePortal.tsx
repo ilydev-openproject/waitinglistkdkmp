@@ -355,6 +355,82 @@ export function HomePortal({ initialVillages, initialSession }: HomePortalProps)
                 </Link>
               );
             })}
+
+            {tab === 'all' && !query.trim() && (
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                {[
+                  {slug: 'sumbersoko', name: 'Desa Sumbersoko'},
+                  {slug: 'porang-paring', name: 'Desa Porang Paring'},
+                  {slug: 'wegil', name: 'Desa Wegil'},
+                  {slug: 'kedungwinong', name: 'Desa Kedungwinong'},
+                  {slug: 'baleadi', name: 'Desa Baleadi'},
+                  {slug: 'cengkalsewu', name: 'Desa Cengkalsewu'},
+                  {slug: 'kedumulyo', name: 'Desa Kedumulyo'},
+                  {slug: 'kasiyan', name: 'Desa Kasiyan'},
+                  {slug: 'gadudero', name: 'Desa Gadudero'},
+                ].map(v => (
+                  <div key={v.slug} className="kdkmp-card relative flex cursor-not-allowed flex-col justify-between overflow-hidden p-4 select-none sm:p-5">
+                    <div className="pointer-events-none opacity-65 blur-[3px]">
+                      <div>
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FDF2F3] text-[#CC2331] ring-1 ring-[#CC2331]/10">
+                              <Building2 className="h-5 w-5" />
+                            </span>
+                            <div className="min-w-0">
+                              <span className="inline-block rounded-md bg-[#F5F5F7] px-2 py-0.5 font-mono text-[11px] font-bold text-zinc-600">
+                                /{v.slug}
+                              </span>
+                              <h3 className="mt-1 text-sm font-extrabold leading-snug text-[#141416] sm:text-base">
+                                {v.name}
+                              </h3>
+                            </div>
+                          </div>
+
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-extrabold text-amber-800 ring-1 ring-amber-200">
+                            <Wrench className="h-3 w-3" />
+                            Maintenance
+                          </span>
+                        </div>
+
+                        <div className="mt-3 flex items-center gap-1.5 text-xs text-zinc-500">
+                          <MapPin className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                          <span className="truncate">{v.name} • Kec. Sukolilo • Kab. Pati</span>
+                        </div>
+
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-1 text-[11px] font-semibold text-zinc-500">
+                            <Sparkles className="h-3 w-3" />
+                            Gemini AI: Segera Hadir
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-1 text-[11px] font-semibold text-zinc-500">
+                            <Database className="h-3 w-3" />
+                            Sheet &amp; Drive: Segera Hadir
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 flex items-center justify-between border-t border-zinc-100 pt-3 text-xs font-extrabold text-zinc-400">
+                      <span>Segera Tersedia</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </div>
+
+                    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-white/55 p-4 text-center backdrop-blur-[2px]">
+                      <span className="mb-2 inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 ring-1 ring-amber-200/80 shadow-xs">
+                        <Wrench className="h-5 w-5" />
+                      </span>
+                      <span className="rounded-full bg-[#141416] px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-white shadow-xs">
+                        Under Maintenance
+                      </span>
+                      <p className="mt-1.5 max-w-[230px] text-xs font-semibold text-zinc-600">
+                        Koperasi desa lainnya sedang dalam tahap persiapan sistem.
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </main>
