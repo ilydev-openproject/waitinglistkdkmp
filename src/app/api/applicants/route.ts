@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
+import { getServerSession } from '@/lib/session';
 import {
   checkDuplicateInSheet,
-  isAppLocked,
-  isSheetConfigured,
   listApplicantsFromSheet,
   saveApplicantToSheet,
 } from '@/lib/sheets';
@@ -20,16 +19,32 @@ import {
   upperText,
   USER_CATEGORIES,
 } from '@/lib/validators';
+import { canUserAccessVillage, getResolvedVillageConfig } from '@/villages';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 45;
 
 export async function GET(req: Request) {
-  if (isAppLocked()) {
+  const { searchParams } = new URL(req.url);
+  const [village, session] = await Promise.all([
+    getResolvedVillageConfig(searchParams.get('desa')),
+    getServerSession(),
+  ]);
+  if (!village) {
+    return NextResponse.json({ ok: false, error: 'Desa tidak ditemukan.' }, { status: 404 });
+  }
+  if (!canUserAccessVillage(village, session?.email)) {
+    return NextResponse.json(
+      { ok: false, error: 'Akses ditolak. Silakan login dengan akun Google yang terdaftar.' },
+      { status: 403 }
+    );
+  }
+  if (village.locked) {
     return NextResponse.json({ ok: false, error: 'Aplikasi sudah dikunci oleh admin.' }, { status: 423 });
   }
 
-  if (!isSheetConfigured()) {
+  const configured = Boolean((village.refreshToken && village.spreadsheetId) || village.gasWebappUrl);
+  if (!configured) {
     return NextResponse.json({
       ok: true,
       configured: false,
@@ -39,7 +54,6 @@ export async function GET(req: Request) {
     });
   }
 
-  const { searchParams } = new URL(req.url);
   const mode = searchParams.get('mode') || 'list';
 
   try {
@@ -50,11 +64,11 @@ export async function GET(req: Request) {
       if (!nik && !noKk) {
         return NextResponse.json({ ok: true, nik_duplicate: null, kk_duplicates: [] });
       }
-      const res = await checkDuplicateInSheet(nik, noKk, excludeCode);
+      const res = await checkDuplicateInSheet(nik, noKk, excludeCode, village.slug);
       return NextResponse.json(res);
     }
 
-    const data = await listApplicantsFromSheet();
+    const data = await listApplicantsFromSheet(village.slug);
     return NextResponse.json({ ...data, configured: true });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Gagal mengambil data Google Spreadsheet.';
@@ -63,15 +77,31 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (isAppLocked()) {
-    return NextResponse.json(
-      { ok: false, error: 'Pendataan sudah ditutup dan aplikasi telah dikunci oleh admin.' },
-      { status: 423 }
-    );
-  }
+  const { searchParams } = new URL(req.url);
 
   try {
     const body = await req.json();
+    const desaSlug = typeof body?.desa === 'string' ? body.desa : searchParams.get('desa');
+    const [village, session] = await Promise.all([
+      getResolvedVillageConfig(desaSlug),
+      getServerSession(),
+    ]);
+    if (!village) {
+      return NextResponse.json({ ok: false, error: 'Desa tidak ditemukan.' }, { status: 404 });
+    }
+    if (!canUserAccessVillage(village, session?.email)) {
+      return NextResponse.json(
+        { ok: false, error: 'Akses ditolak. Silakan login terlebih dahulu.' },
+        { status: 403 }
+      );
+    }
+    if (village.locked) {
+      return NextResponse.json(
+        { ok: false, error: 'Pendataan sudah ditutup dan aplikasi telah dikunci oleh admin.' },
+        { status: 423 }
+      );
+    }
+
     const raw = body?.applicant || body || {};
 
     const nik = digitsOnly(raw.nik);
@@ -140,7 +170,7 @@ export async function POST(req: Request) {
       rt: normalizeRtRw(raw.rt),
       rw: normalizeRtRw(raw.rw),
       dusun: upperText(raw.dusun),
-      desa_kelurahan: upperText(raw.desa_kelurahan) || 'PAKEM',
+      desa_kelurahan: upperText(raw.desa_kelurahan) || village.desa,
       kecamatan: upperText(raw.kecamatan),
       kabupaten_kota: upperText(raw.kabupaten_kota),
       provinsi: upperText(raw.provinsi),
@@ -169,6 +199,7 @@ export async function POST(req: Request) {
       ktp_base64: typeof body?.ktp_base64 === 'string' ? body.ktp_base64 : '',
       kk_base64: typeof body?.kk_base64 === 'string' ? body.kk_base64 : '',
       allow_duplicate_kk: Boolean(body?.allow_duplicate_kk),
+      villageSlug: village.slug,
     });
 
     return NextResponse.json({

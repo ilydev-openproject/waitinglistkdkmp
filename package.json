@@ -13,6 +13,7 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "lucide-react": "^1.81.0",
     "next": "^15.5.29",
     "react": "^19.3.1",

@@ -9,9 +9,9 @@ const plusJakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: 'Waiting List Gas LPG — Kopdes Merah Putih Desa Pakem',
+  title: 'Waiting List Gas LPG — Kopdes Merah Putih',
   description:
-    'Aplikasi input dan pembacaan foto KTP & Kartu Keluarga (KK) otomatis ke Google Spreadsheet untuk waiting list pembelian gas LPG di Kopdes Merah Putih Desa Pakem.',
+    'Portal multi-desa input dan pembacaan foto KTP & Kartu Keluarga (KK) otomatis ke Google Spreadsheet untuk waiting list pembelian gas LPG Kopdes Merah Putih.',
 };
 
 export const viewport: Viewport = {

@@ -26,8 +26,6 @@ import { QUEUE_STATUSES } from '@/lib/validators';
 import { BoxSelect, type BoxSelectOption } from './BoxSelect';
 import { LoadingProgressPopup } from './LoadingProgressPopup';
 
-const WAITING_CACHE_KEY = 'kopdes_pakem_waiting_cache_v1';
-
 const STATUS_SELECT_OPTIONS: BoxSelectOption<QueueStatus>[] = [
   { value: 'MENUNGGU', label: 'MENUNGGU', dotClass: 'bg-amber-500' },
   { value: 'TERVERIFIKASI', label: 'TERVERIFIKASI', dotClass: 'bg-blue-500' },
@@ -84,6 +82,9 @@ export function WaitingListPanel({
   onEditRecord,
   onGoSetup,
 }: WaitingListPanelProps) {
+  const desaSlug = health.slug || 'pakem';
+  const cacheKey = `kopdes_${desaSlug}_waiting_cache_v1`;
+
   const [items, setItems] = useState<ApplicantRecord[]>([]);
   const [sheetUrl, setSheetUrl] = useState('');
   const [loading, setLoading] = useState(false);
@@ -95,7 +96,7 @@ export function WaitingListPanel({
 
   useEffect(() => {
     try {
-      const cached = sessionStorage.getItem(WAITING_CACHE_KEY);
+      const cached = sessionStorage.getItem(cacheKey);
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
@@ -105,14 +106,16 @@ export function WaitingListPanel({
     } catch {
       // ignore
     }
-  }, []);
+  }, [cacheKey]);
 
   const loadData = useCallback(async () => {
     if (!health.sheet_configured) return;
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/applicants', { cache: 'no-store' });
+      const res = await fetch(`/api/applicants?desa=${encodeURIComponent(desaSlug)}`, {
+        cache: 'no-store',
+      });
       const data = await res.json();
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || 'Gagal memuat data dari Google Spreadsheet.');
@@ -120,7 +123,7 @@ export function WaitingListPanel({
       const nextItems = Array.isArray(data.items) ? data.items : [];
       setItems(nextItems);
       try {
-        sessionStorage.setItem(WAITING_CACHE_KEY, JSON.stringify(nextItems));
+        sessionStorage.setItem(cacheKey, JSON.stringify(nextItems));
       } catch {
         // ignore
       }
@@ -130,7 +133,7 @@ export function WaitingListPanel({
     } finally {
       setLoading(false);
     }
-  }, [health.sheet_configured]);
+  }, [health.sheet_configured, desaSlug, cacheKey]);
 
   useEffect(() => {
     loadData();
@@ -176,11 +179,14 @@ export function WaitingListPanel({
     setBusyCode(queueCode);
     setError('');
     try {
-      const res = await fetch(`/api/applicants/${encodeURIComponent(queueCode)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status_antrean: nextStatus }),
-      });
+      const res = await fetch(
+        `/api/applicants/${encodeURIComponent(queueCode)}?desa=${encodeURIComponent(desaSlug)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status_antrean: nextStatus, desa: desaSlug }),
+        }
+      );
       const data = await res.json();
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || 'Gagal memperbarui status.');
@@ -190,7 +196,7 @@ export function WaitingListPanel({
           row.queue_code === queueCode ? { ...row, status_antrean: nextStatus } : row
         );
         try {
-          sessionStorage.setItem(WAITING_CACHE_KEY, JSON.stringify(next));
+          sessionStorage.setItem(cacheKey, JSON.stringify(next));
         } catch {
           // ignore
         }
@@ -213,9 +219,12 @@ export function WaitingListPanel({
     setBusyCode(code);
     setError('');
     try {
-      const res = await fetch(`/api/applicants/${encodeURIComponent(code)}`, {
-        method: 'DELETE',
-      });
+      const res = await fetch(
+        `/api/applicants/${encodeURIComponent(code)}?desa=${encodeURIComponent(desaSlug)}`,
+        {
+          method: 'DELETE',
+        }
+      );
       const data = await res.json();
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || 'Gagal menghapus data.');
@@ -223,7 +232,7 @@ export function WaitingListPanel({
       setItems((prev) => {
         const next = prev.filter((r) => r.queue_code !== code);
         try {
-          sessionStorage.setItem(WAITING_CACHE_KEY, JSON.stringify(next));
+          sessionStorage.setItem(cacheKey, JSON.stringify(next));
         } catch {
           // ignore
         }

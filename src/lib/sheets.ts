@@ -1,26 +1,42 @@
+import {
+  checkDuplicateDirect,
+  deleteApplicantDirect,
+  listApplicantsDirect,
+  pingDirectWorkspace,
+  saveApplicantDirect,
+  updateStatusDirect,
+} from './googleWorkspace';
 import type { ApplicantRecord, DuplicateCheckResponse, QueueStatus } from './types';
+import { requireResolvedVillage, type ResolvedVillageConfig } from '@/villages';
 
-function getSheetConfig() {
-  const url = (process.env.GAS_WEBAPP_URL || '').trim();
-  const secretToken = (process.env.GAS_SECRET_TOKEN || '').trim();
-  return { url, secretToken };
+function hasDirectOAuth(village: ResolvedVillageConfig): boolean {
+  return Boolean(village.refreshToken && village.spreadsheetId);
 }
 
-export function isSheetConfigured(): boolean {
-  return Boolean(getSheetConfig().url);
+export async function isSheetConfigured(villageSlug?: string): Promise<boolean> {
+  const village = await requireResolvedVillage(villageSlug);
+  return hasDirectOAuth(village) || Boolean(village.gasWebappUrl);
 }
 
-export function isAppLocked(): boolean {
-  return String(process.env.APP_LOCKED || 'false').toLowerCase() === 'true';
+export async function isAppLocked(villageSlug?: string): Promise<boolean> {
+  const village = await requireResolvedVillage(villageSlug);
+  return village.locked;
 }
 
-async function callAppsScript<T>(payload: Record<string, unknown>): Promise<T> {
-  const { url, secretToken } = getSheetConfig();
+async function callAppsScript<T>(
+  village: ResolvedVillageConfig,
+  payload: Record<string, unknown>
+): Promise<T> {
+  const url = village.gasWebappUrl;
+  const secretToken = village.gasSecretToken;
+
   if (!url) {
-    throw new Error('GAS_WEBAPP_URL belum diatur di environment server (.env.local / Vercel).');
+    throw new Error(
+      `Spreadsheet desa ${village.kopdesName} belum dihubungkan. Buka tab Koneksi untuk menghubungkan akun Google atau ${village.envKeys.gasUrl}.`
+    );
   }
   if (!url.startsWith('https://script.google.com/')) {
-    throw new Error('GAS_WEBAPP_URL harus diawali https://script.google.com/.');
+    throw new Error(`${village.envKeys.gasUrl} harus diawali https://script.google.com/.`);
   }
 
   const res = await fetch(url, {
@@ -46,13 +62,15 @@ async function callAppsScript<T>(payload: Record<string, unknown>): Promise<T> {
         'Akses Google Apps Script masih terkunci login Google. Saat Deploy Web App di Spreadsheet, pastikan "Who has access" disetel ke "Anyone".'
       );
     }
-    throw new Error(`Respons Google Apps Script bukan JSON valid (HTTP ${res.status}). Pastikan URL berakhir /exec.`);
+    throw new Error(
+      `Respons Google Apps Script bukan JSON valid (HTTP ${res.status}). Pastikan URL berakhir /exec.`
+    );
   }
 
   if (!parsed || !parsed.ok) {
-    const err = new Error(String(parsed?.error || 'Google Apps Script mengembalikan error.')) as Error & {
-      code?: string;
-    };
+    const err = new Error(
+      String(parsed?.error || 'Google Apps Script mengembalikan error.')
+    ) as Error & { code?: string };
     if (parsed?.code) err.code = String(parsed.code);
     throw err;
   }
@@ -60,7 +78,15 @@ async function callAppsScript<T>(payload: Record<string, unknown>): Promise<T> {
   return parsed as T;
 }
 
-export async function pingSpreadsheet() {
+export async function pingSpreadsheet(villageSlug?: string) {
+  const village = await requireResolvedVillage(villageSlug);
+  if (hasDirectOAuth(village)) {
+    return pingDirectWorkspace({
+      refreshToken: village.refreshToken,
+      spreadsheetId: village.spreadsheetId,
+      driveFolderId: village.driveFolderId,
+    });
+  }
   return callAppsScript<{
     ok: boolean;
     message: string;
@@ -69,20 +95,44 @@ export async function pingSpreadsheet() {
     drive_enabled: boolean;
     drive_folder_name: string;
     total_rows: number;
-  }>({ action: 'ping' });
+  }>(village, { action: 'ping' });
 }
 
-export async function listApplicantsFromSheet() {
+export async function listApplicantsFromSheet(villageSlug?: string) {
+  const village = await requireResolvedVillage(villageSlug);
+  if (hasDirectOAuth(village)) {
+    return listApplicantsDirect({
+      refreshToken: village.refreshToken,
+      spreadsheetId: village.spreadsheetId,
+      spreadsheetUrl: village.spreadsheetUrl,
+      driveEnabled: Boolean(village.driveFolderId),
+    });
+  }
   return callAppsScript<{
     ok: boolean;
     spreadsheet_url: string;
     drive_enabled: boolean;
     items: ApplicantRecord[];
-  }>({ action: 'list' });
+  }>(village, { action: 'list' });
 }
 
-export async function checkDuplicateInSheet(nik: string, noKk: string, excludeCode = '') {
-  return callAppsScript<DuplicateCheckResponse>({
+export async function checkDuplicateInSheet(
+  nik: string,
+  noKk: string,
+  excludeCode = '',
+  villageSlug?: string
+) {
+  const village = await requireResolvedVillage(villageSlug);
+  if (hasDirectOAuth(village)) {
+    return checkDuplicateDirect({
+      refreshToken: village.refreshToken,
+      spreadsheetId: village.spreadsheetId,
+      nik,
+      noKk,
+      excludeCode,
+    });
+  }
+  return callAppsScript<DuplicateCheckResponse>(village, {
     action: 'check_duplicate',
     nik,
     no_kk: noKk,
@@ -95,7 +145,22 @@ export async function saveApplicantToSheet(params: {
   ktp_base64?: string;
   kk_base64?: string;
   allow_duplicate_kk?: boolean;
+  villageSlug?: string;
 }) {
+  const village = await requireResolvedVillage(params.villageSlug);
+  if (hasDirectOAuth(village)) {
+    return saveApplicantDirect({
+      refreshToken: village.refreshToken,
+      spreadsheetId: village.spreadsheetId,
+      spreadsheetUrl: village.spreadsheetUrl,
+      driveFolderId: village.driveFolderId,
+      defaultDesa: village.desa,
+      applicant: params.applicant,
+      ktp_base64: params.ktp_base64,
+      kk_base64: params.kk_base64,
+      allow_duplicate_kk: params.allow_duplicate_kk,
+    });
+  }
   return callAppsScript<{
     ok: boolean;
     queue_code: string;
@@ -104,7 +169,7 @@ export async function saveApplicantToSheet(params: {
     link_foto_ktp: string;
     link_foto_kk: string;
     spreadsheet_url: string;
-  }>({
+  }>(village, {
     action: 'save_applicant',
     applicant: params.applicant,
     members: params.applicant.anggota_keluarga || [],
@@ -114,24 +179,45 @@ export async function saveApplicantToSheet(params: {
   });
 }
 
-export async function updateStatusInSheet(queueCode: string, status: QueueStatus) {
+export async function updateStatusInSheet(
+  queueCode: string,
+  status: QueueStatus,
+  villageSlug?: string
+) {
+  const village = await requireResolvedVillage(villageSlug);
+  if (hasDirectOAuth(village)) {
+    return updateStatusDirect({
+      refreshToken: village.refreshToken,
+      spreadsheetId: village.spreadsheetId,
+      queueCode,
+      status,
+    });
+  }
   return callAppsScript<{
     ok: boolean;
     queue_code: string;
     status_antrean: QueueStatus;
     updated_at: string;
-  }>({
+  }>(village, {
     action: 'update_status',
     queue_code: queueCode,
     status_antrean: status,
   });
 }
 
-export async function deleteApplicantFromSheet(queueCode: string) {
+export async function deleteApplicantFromSheet(queueCode: string, villageSlug?: string) {
+  const village = await requireResolvedVillage(villageSlug);
+  if (hasDirectOAuth(village)) {
+    return deleteApplicantDirect({
+      refreshToken: village.refreshToken,
+      spreadsheetId: village.spreadsheetId,
+      queueCode,
+    });
+  }
   return callAppsScript<{
     ok: boolean;
     queue_code: string;
-  }>({
+  }>(village, {
     action: 'delete_applicant',
     queue_code: queueCode,
   });

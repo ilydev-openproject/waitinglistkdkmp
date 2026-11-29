@@ -124,10 +124,12 @@ export interface DuplicateCheckResponse {
 
 export interface HealthStatus {
   ok: boolean;
+  slug: string;
   locked: boolean;
   gemini_configured: boolean;
   gemini_model: string;
   sheet_configured: boolean;
+  drive_enabled?: boolean;
   kopdes_name: string;
   defaults: {
     desa: string;
@@ -135,4 +137,25 @@ export interface HealthStatus {
     kabupaten: string;
     provinsi: string;
   };
+  oauth_configured?: boolean;
+  database_configured?: boolean;
+  storage_mode?: 'google_oauth' | 'apps_script' | 'unconfigured';
+  owner_email?: string;
+  spreadsheet_url?: string;
+  drive_folder_url?: string;
+  auth_required?: boolean;
+  allowed_emails?: string;
+  access_denied?: boolean;
+  env_keys?: {
+    gemini: string;
+    gas_url: string;
+    gas_token: string;
+    lock: string;
+  };
+}
+
+export interface SessionUser {
+  email: string;
+  name: string;
+  picture: string;
 }

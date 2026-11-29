@@ -62,8 +62,6 @@ interface ScanAndInputFormProps {
   onSavedSuccess: () => void;
 }
 
-const DRAFT_STORAGE_KEY = 'kopdes_pakem_form_draft_v1';
-
 const STATUS_OPTIONS: BoxSelectOption<ApplicantRecord['status_antrean']>[] = [
   { value: 'MENUNGGU', label: 'MENUNGGU', dotClass: 'bg-amber-500' },
   { value: 'TERVERIFIKASI', label: 'TERVERIFIKASI', dotClass: 'bg-blue-500' },
@@ -126,6 +124,8 @@ export function ScanAndInputForm({
   onCancelEdit,
   onSavedSuccess,
 }: ScanAndInputFormProps) {
+  const desaSlug = health.slug || 'pakem';
+  const draftStorageKey = `kopdes_${desaSlug}_form_draft_v1`;
   const [phase, setPhase] = useState<FormPhase>('ktp');
   const [form, setForm] = useState<ApplicantRecord>(() =>
     makeEmptyRecord(health.defaults)
@@ -193,7 +193,7 @@ export function ScanAndInputForm({
   useEffect(() => {
     if (editingRecord) return;
     try {
-      const saved = localStorage.getItem(DRAFT_STORAGE_KEY);
+      const saved = localStorage.getItem(draftStorageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed && typeof parsed === 'object') {
@@ -206,16 +206,16 @@ export function ScanAndInputForm({
     } catch {
       // ignore
     }
-  }, [editingRecord]);
+  }, [editingRecord, draftStorageKey]);
 
   useEffect(() => {
     if (editingRecord) return;
     try {
-      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(form));
+      localStorage.setItem(draftStorageKey, JSON.stringify(form));
     } catch {
       // ignore
     }
-  }, [form, editingRecord]);
+  }, [form, editingRecord, draftStorageKey]);
 
   useEffect(() => {
     if (!form.nik && form.anggota_keluarga.length === 0) {
@@ -248,6 +248,7 @@ export function ScanAndInputForm({
       setCheckingDup(true);
       try {
         const params = new URLSearchParams({
+          desa: desaSlug,
           mode: 'check_duplicate',
           nik: nikReady ? form.nik : '',
           no_kk: kkReady ? form.no_kk : '',
@@ -266,7 +267,7 @@ export function ScanAndInputForm({
     }, 450);
 
     return () => clearTimeout(timer);
-  }, [form.nik, form.no_kk, form.queue_code, health.sheet_configured]);
+  }, [form.nik, form.no_kk, form.queue_code, health.sheet_configured, desaSlug]);
 
   const updateField = <K extends keyof ApplicantRecord>(key: K, value: ApplicantRecord[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -357,12 +358,14 @@ export function ScanAndInputForm({
     try {
       let result: OcrExtractionResponse;
       if (health.gemini_configured) {
-        const res = await fetch('/api/ocr', {
+        const res = await fetch(`/api/ocr?desa=${encodeURIComponent(desaSlug)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
           body: JSON.stringify(
-            kind === 'ktp' ? { ktp_image: dataUrl } : { kk_image: dataUrl }
+            kind === 'ktp'
+              ? { desa: desaSlug, ktp_image: dataUrl }
+              : { desa: desaSlug, kk_image: dataUrl }
           ),
         });
         const rawText = await res.text();
@@ -519,7 +522,7 @@ export function ScanAndInputForm({
     setAllowKkMismatch(false);
     setErrorMsg('');
     try {
-      localStorage.removeItem(DRAFT_STORAGE_KEY);
+      localStorage.removeItem(draftStorageKey);
     } catch {
       // ignore
     }
@@ -598,6 +601,7 @@ export function ScanAndInputForm({
     setIsSaving(true);
     try {
       const payload = {
+        desa: desaSlug,
         applicant: {
           ...form,
           input_by: '',
@@ -608,7 +612,7 @@ export function ScanAndInputForm({
         allow_duplicate_kk: allowDuplicateKk,
       };
 
-      const res = await fetch('/api/applicants', {
+      const res = await fetch(`/api/applicants?desa=${encodeURIComponent(desaSlug)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

@@ -1,39 +1,64 @@
 import { NextResponse } from 'next/server';
-import { isAppLocked, isSheetConfigured, pingSpreadsheet } from '@/lib/sheets';
+import { getServerSession } from '@/lib/session';
+import { pingSpreadsheet } from '@/lib/sheets';
+import {
+  buildVillageHealth,
+  canUserAccessVillage,
+  getResolvedVillageConfig,
+} from '@/villages';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
-  return NextResponse.json({
-    ok: true,
-    locked: isAppLocked(),
-    gemini_configured: Boolean((process.env.GEMINI_API_KEY || '').trim()),
-    gemini_model: (process.env.GEMINI_MODEL || 'gemini-3-flash-preview').trim(),
-    sheet_configured: isSheetConfigured(),
-    kopdes_name: process.env.NEXT_PUBLIC_KOPDES_NAME || 'Kopdes Merah Putih Desa Pakem',
-    defaults: {
-      desa: process.env.NEXT_PUBLIC_DEFAULT_DESA || 'PAKEM',
-      kecamatan: process.env.NEXT_PUBLIC_DEFAULT_KECAMATAN || '',
-      kabupaten: process.env.NEXT_PUBLIC_DEFAULT_KABUPATEN || '',
-      provinsi: process.env.NEXT_PUBLIC_DEFAULT_PROVINSI || '',
-    },
-  });
+export async function GET(req: Request) {
+  const { searchParams } = new URL(req.url);
+  const [village, session] = await Promise.all([
+    getResolvedVillageConfig(searchParams.get('desa')),
+    getServerSession(),
+  ]);
+  if (!village) {
+    return NextResponse.json({ ok: false, error: 'Desa tidak ditemukan.' }, { status: 404 });
+  }
+  return NextResponse.json(buildVillageHealth(village, session));
 }
 
 export async function POST(req: Request) {
-  if (isAppLocked()) {
-    return NextResponse.json({ ok: false, error: 'Aplikasi sudah dikunci oleh admin.' }, { status: 423 });
+  const { searchParams } = new URL(req.url);
+  const body = await req.json().catch(() => ({}));
+  const desaSlug = typeof body?.desa === 'string' ? body.desa : searchParams.get('desa');
+  const [village, session] = await Promise.all([
+    getResolvedVillageConfig(desaSlug),
+    getServerSession(),
+  ]);
+  if (!village) {
+    return NextResponse.json({ ok: false, error: 'Desa tidak ditemukan.' }, { status: 404 });
+  }
+  if (!canUserAccessVillage(village, session?.email)) {
+    return NextResponse.json(
+      { ok: false, error: 'Akses ditolak. Silakan login dengan akun Google yang diizinkan.' },
+      { status: 403 }
+    );
+  }
+  if (village.locked) {
+    return NextResponse.json(
+      { ok: false, error: 'Aplikasi desa ini sudah dikunci oleh admin.' },
+      { status: 423 }
+    );
   }
 
   try {
-    const body = await req.json().catch(() => ({}));
     const target = String(body?.target || 'sheet');
 
     if (target === 'gemini') {
-      const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-      const model = (process.env.GEMINI_MODEL || 'gemini-3-flash-preview').trim();
+      const apiKey = village.geminiApiKey;
+      const model = village.geminiModel;
       if (!apiKey) {
-        return NextResponse.json({ ok: false, error: 'GEMINI_API_KEY belum diisi di environment server.' }, { status: 400 });
+        return NextResponse.json(
+          {
+            ok: false,
+            error: `Gemini API Key belum diisi. Atur di tab Koneksi atau ${village.envKeys.gemini}.`,
+          },
+          { status: 400 }
+        );
       }
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -54,10 +79,13 @@ export async function POST(req: Request) {
           { status: 502 }
         );
       }
-      return NextResponse.json({ ok: true, message: `Gemini API (${model}) terhubung dan siap membaca foto.` });
+      return NextResponse.json({
+        ok: true,
+        message: `Gemini API (${model}) untuk ${village.kopdesName} terhubung dan siap membaca foto.`,
+      });
     }
 
-    const ping = await pingSpreadsheet();
+    const ping = await pingSpreadsheet(village.slug);
     return NextResponse.json(ping);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Gagal mengetes koneksi.';

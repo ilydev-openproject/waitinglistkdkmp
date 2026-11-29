@@ -1,24 +1,39 @@
 import { NextResponse } from 'next/server';
-import { deleteApplicantFromSheet, isAppLocked, updateStatusInSheet } from '@/lib/sheets';
+import { getServerSession } from '@/lib/session';
+import { deleteApplicantFromSheet, updateStatusInSheet } from '@/lib/sheets';
 import type { QueueStatus } from '@/lib/types';
 import { QUEUE_STATUSES, upperText } from '@/lib/validators';
+import { canUserAccessVillage, getResolvedVillageConfig } from '@/villages';
 
 export async function PATCH(
   req: Request,
   context: { params: Promise<{ queueCode: string }> }
 ) {
-  if (isAppLocked()) {
-    return NextResponse.json({ ok: false, error: 'Aplikasi sudah dikunci oleh admin.' }, { status: 423 });
-  }
+  const { searchParams } = new URL(req.url);
 
   try {
-    const { queueCode } = await context.params;
     const body = await req.json();
+    const desaSlug = typeof body?.desa === 'string' ? body.desa : searchParams.get('desa');
+    const [village, session] = await Promise.all([
+      getResolvedVillageConfig(desaSlug),
+      getServerSession(),
+    ]);
+    if (!village) {
+      return NextResponse.json({ ok: false, error: 'Desa tidak ditemukan.' }, { status: 404 });
+    }
+    if (!canUserAccessVillage(village, session?.email)) {
+      return NextResponse.json({ ok: false, error: 'Akses ditolak. Silakan login.' }, { status: 403 });
+    }
+    if (village.locked) {
+      return NextResponse.json({ ok: false, error: 'Aplikasi sudah dikunci oleh admin.' }, { status: 423 });
+    }
+
+    const { queueCode } = await context.params;
     const status = upperText(body?.status_antrean) as QueueStatus;
     if (!QUEUE_STATUSES.includes(status)) {
       return NextResponse.json({ ok: false, error: 'Status antrean tidak valid.' }, { status: 422 });
     }
-    const result = await updateStatusInSheet(decodeURIComponent(queueCode), status);
+    const result = await updateStatusInSheet(decodeURIComponent(queueCode), status, village.slug);
     return NextResponse.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Gagal memperbarui status.';
@@ -27,16 +42,27 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ queueCode: string }> }
 ) {
-  if (isAppLocked()) {
+  const { searchParams } = new URL(req.url);
+  const [village, session] = await Promise.all([
+    getResolvedVillageConfig(searchParams.get('desa')),
+    getServerSession(),
+  ]);
+  if (!village) {
+    return NextResponse.json({ ok: false, error: 'Desa tidak ditemukan.' }, { status: 404 });
+  }
+  if (!canUserAccessVillage(village, session?.email)) {
+    return NextResponse.json({ ok: false, error: 'Akses ditolak. Silakan login.' }, { status: 403 });
+  }
+  if (village.locked) {
     return NextResponse.json({ ok: false, error: 'Aplikasi sudah dikunci oleh admin.' }, { status: 423 });
   }
 
   try {
     const { queueCode } = await context.params;
-    const result = await deleteApplicantFromSheet(decodeURIComponent(queueCode));
+    const result = await deleteApplicantFromSheet(decodeURIComponent(queueCode), village.slug);
     return NextResponse.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Gagal menghapus data.';

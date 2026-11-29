@@ -2,24 +2,52 @@
 
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   Copy,
   Database,
   ExternalLink,
+  FolderOpen,
   Loader2,
   Lock,
+  LogIn,
+  LogOut,
+  Save,
   Sparkles,
+  Wand2,
+  X,
   XCircle,
 } from 'lucide-react';
-import type { HealthStatus } from '@/lib/types';
+import type { HealthStatus, SessionUser } from '@/lib/types';
 
 interface SetupGuidePanelProps {
   health: HealthStatus;
   codeGsContent: string;
+  sessionUser?: SessionUser | null;
+  oauthNotice?: { ok: boolean; text: string } | null;
+  onClearNotice?: () => void;
+  onSessionCleared?: () => void;
+  onHealthUpdated?: (next: HealthStatus) => void;
 }
 
-export function SetupGuidePanel({ health, codeGsContent }: SetupGuidePanelProps) {
+export function SetupGuidePanel({
+  health,
+  codeGsContent,
+  sessionUser = null,
+  oauthNotice = null,
+  onClearNotice,
+  onSessionCleared,
+  onHealthUpdated,
+}: SetupGuidePanelProps) {
+  const desaSlug = health.slug || 'pakem';
+  const envKeys = health.env_keys || {
+    gemini: 'GEMINI_API_KEY',
+    gas_url: 'GAS_WEBAPP_URL',
+    gas_token: 'GAS_SECRET_TOKEN',
+    lock: 'APP_LOCKED',
+  };
+
   const [copied, setCopied] = useState(false);
   const [testing, setTesting] = useState<'gemini' | 'sheet' | null>(null);
   const [testResult, setTestResult] = useState<{
@@ -27,7 +55,26 @@ export function SetupGuidePanel({ health, codeGsContent }: SetupGuidePanelProps)
     ok: boolean;
     message: string;
     sheetUrl?: string;
+    folderUrl?: string;
   } | null>(null);
+
+  const [provisioning, setProvisioning] = useState(false);
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [actionMsg, setActionMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Editable Village Configuration State
+  const [kopdesName, setKopdesName] = useState(health.kopdes_name);
+  const [desaName, setDesaName] = useState(health.defaults.desa);
+  const [kecamatan, setKecamatan] = useState(health.defaults.kecamatan);
+  const [kabupaten, setKabupaten] = useState(health.defaults.kabupaten);
+  const [provinsi, setProvinsi] = useState(health.defaults.provinsi);
+  const [geminiApiKey, setGeminiApiKey] = useState('');
+  const [geminiModel, setGeminiModel] = useState(
+    health.gemini_model || 'gemini-3.5-flash-lite'
+  );
+  const [authRequired, setAuthRequired] = useState(Boolean(health.auth_required));
+  const [allowedEmails, setAllowedEmails] = useState(health.allowed_emails || '');
+  const [locked, setLocked] = useState(Boolean(health.locked));
 
   const handleCopyScript = async () => {
     try {
@@ -39,6 +86,75 @@ export function SetupGuidePanel({ health, codeGsContent }: SetupGuidePanelProps)
     }
   };
 
+  const handleLogout = async () => {
+    await fetch('/api/auth/session', { method: 'POST' });
+    onSessionCleared?.();
+  };
+
+  const handleProvisionAuto = async () => {
+    setProvisioning(true);
+    setActionMsg(null);
+    try {
+      const res = await fetch(`/api/villages/${encodeURIComponent(desaSlug)}/provision`, {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || 'Gagal membuat Spreadsheet & Folder Drive.');
+      }
+      setActionMsg({
+        ok: true,
+        text: data.message || 'Spreadsheet & Folder Drive berhasil dibuat!',
+      });
+      if (data.health) onHealthUpdated?.(data.health);
+    } catch (err) {
+      setActionMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Gagal auto-setup Google.',
+      });
+    } finally {
+      setProvisioning(false);
+    }
+  };
+
+  const handleSaveConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingConfig(true);
+    setActionMsg(null);
+    try {
+      const res = await fetch(`/api/villages/${encodeURIComponent(desaSlug)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kopdes_name: kopdesName,
+          desa: desaName,
+          kecamatan,
+          kabupaten,
+          provinsi,
+          gemini_api_key: geminiApiKey.trim() || undefined,
+          gemini_model: geminiModel,
+          auth_required: authRequired,
+          allowed_emails: allowedEmails,
+          locked,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || 'Gagal menyimpan konfigurasi desa.');
+      }
+      setGeminiApiKey('');
+      setActionMsg({ ok: true, text: 'Konfigurasi desa berhasil disimpan.' });
+      if (data.health) onHealthUpdated?.(data.health);
+    } catch (err) {
+      setActionMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi.',
+      });
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
   const handleTest = async (target: 'gemini' | 'sheet') => {
     setTesting(target);
     setTestResult(null);
@@ -46,7 +162,7 @@ export function SetupGuidePanel({ health, codeGsContent }: SetupGuidePanelProps)
       const res = await fetch('/api/health', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target }),
+        body: JSON.stringify({ target, desa: desaSlug }),
       });
       const data = await res.json();
       setTestResult({
@@ -54,6 +170,7 @@ export function SetupGuidePanel({ health, codeGsContent }: SetupGuidePanelProps)
         ok: Boolean(res.ok && data?.ok),
         message: data?.message || data?.error || 'Selesai dites.',
         sheetUrl: data?.spreadsheet_url,
+        folderUrl: data?.drive_folder_url,
       });
     } catch (err) {
       setTestResult({
@@ -66,18 +183,361 @@ export function SetupGuidePanel({ health, codeGsContent }: SetupGuidePanelProps)
     }
   };
 
+  const banner = actionMsg || oauthNotice;
+
   return (
     <div className="space-y-4 pb-12">
-      {/* STATUS KONEKSI */}
+      {banner && (
+        <div
+          className={`flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-xs font-semibold sm:text-sm ${
+            banner.ok
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              : 'border-red-200 bg-red-50 text-red-900'
+          }`}
+        >
+          {banner.ok ? (
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+          ) : (
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#CC2331]" />
+          )}
+          <span className="flex-1">{banner.text}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setActionMsg(null);
+              onClearNotice?.();
+            }}
+            className="opacity-60 hover:opacity-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* 1. AUTO SETUP GOOGLE SPREADSHEET & DRIVE */}
+      <section className="kdkmp-card p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-extrabold text-[#141416] sm:text-base">
+              Otomatis Spreadsheet &amp; Google Drive (Dari Email Login)
+            </h2>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              Login dengan akun Google desa, lalu klik 1 tombol untuk membuat Spreadsheet &amp; Folder arsip foto secara otomatis.
+            </p>
+          </div>
+          {sessionUser ? (
+            <div className="flex items-center gap-2 rounded-full border border-zinc-200 bg-[#F8F8FA] py-1 pl-3 pr-1.5 text-xs">
+              <span className="font-bold text-[#141416]">{sessionUser.email}</span>
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Keluar Google"
+                className="rounded-full bg-white p-1 text-zinc-500 shadow-2xs hover:text-[#CC2331]"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <a
+              href={`/api/auth/google/start?returnTo=/${encodeURIComponent(desaSlug)}`}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#141416] px-3.5 py-2 text-xs font-extrabold text-white transition hover:bg-black active:scale-[0.98]"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              Login dengan Google
+            </a>
+          )}
+        </div>
+
+        {/* Readiness status of server infra for Auto-OAuth */}
+        <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-bold ${
+              health.oauth_configured
+                ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                : 'bg-amber-50 text-amber-800 ring-1 ring-amber-200'
+            }`}
+          >
+            Google OAuth: {health.oauth_configured ? 'Siap' : 'GOOGLE_CLIENT_ID belum diset'}
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-bold ${
+              health.database_configured
+                ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                : 'bg-zinc-100 text-zinc-600'
+            }`}
+          >
+            Neon Postgres:{' '}
+            {health.database_configured ? 'Terhubung' : 'Mode File Lokal (Isi DATABASE_URL di Vercel)'}
+          </span>
+        </div>
+
+        <div className="mt-4 rounded-2xl border border-black/[0.06] bg-[#F8F8FA] p-4">
+          {health.storage_mode === 'google_oauth' ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-800">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Terhubung Otomatis via Google Account
+                  </span>
+                  <p className="mt-1 text-xs text-zinc-600">
+                    Pemilik Drive &amp; Sheet:{' '}
+                    <strong className="text-[#141416]">{health.owner_email}</strong>
+                  </p>
+                </div>
+
+                {sessionUser && (!health.owner_email || sessionUser.email === health.owner_email) && (
+                  <button
+                    type="button"
+                    disabled={provisioning}
+                    onClick={handleProvisionAuto}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-bold text-[#141416] transition hover:bg-zinc-50 disabled:opacity-50"
+                  >
+                    {provisioning ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Wand2 className="h-3.5 w-3.5 text-[#CC2331]" />
+                    )}
+                    Buat Spreadsheet &amp; Drive Baru
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {health.spreadsheet_url && (
+                  <a
+                    href={health.spreadsheet_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-emerald-800 ring-1 ring-emerald-200 transition hover:bg-emerald-50"
+                  >
+                    <Database className="h-3.5 w-3.5" />
+                    Buka Google Spreadsheet
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+                {health.drive_folder_url && (
+                  <a
+                    href={health.drive_folder_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-zinc-800 ring-1 ring-zinc-200 transition hover:bg-zinc-50"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5 text-[#CC2331]" />
+                    Buka Folder Drive Foto
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-bold text-[#141416]">
+                  {sessionUser
+                    ? `Akun ${sessionUser.email} siap membuat Spreadsheet & Drive`
+                    : 'Hubungkan akun Google desa untuk membuat Sheet & Folder Drive'}
+                </p>
+                <p className="mt-0.5 text-xs text-zinc-500">
+                  Otomatis membuat file Spreadsheet (Waiting_List + Anggota_KK) dan folder arsip foto KTP/KK di Google Drive akun yang login.
+                </p>
+              </div>
+
+              {sessionUser ? (
+                <button
+                  type="button"
+                  disabled={provisioning || !health.oauth_configured}
+                  onClick={handleProvisionAuto}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#CC2331] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#B01B27] active:scale-[0.98] disabled:opacity-50"
+                >
+                  {provisioning ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Wand2 className="h-4 w-4" />
+                  )}
+                  Buat Otomatis Sheet &amp; Drive
+                </button>
+              ) : (
+                <a
+                  href={`/api/auth/google/start?returnTo=/${encodeURIComponent(desaSlug)}`}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#CC2331] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#B01B27] active:scale-[0.98]"
+                >
+                  <LogIn className="h-4 w-4" />
+                  Login &amp; Setup Otomatis
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 2. PENGATURAN PROFIL DESA, GEMINI AI & AKSES */}
+      <form onSubmit={handleSaveConfig} className="kdkmp-card space-y-4 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-extrabold text-[#141416] sm:text-base">
+              Konfigurasi Koperasi, Gemini AI &amp; Akses
+            </h2>
+            <p className="text-xs text-zinc-500">
+              Ubah profil desa, tempel Gemini API Key khusus desa ini, atau batasi akses login.
+            </p>
+          </div>
+          <a
+            href="https://aistudio.google.com/apikey"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-[#F8F8FA] px-3 py-1.5 text-[11px] font-bold text-[#CC2331] hover:bg-white"
+          >
+            Buat Gemini Key di AI Studio <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+              Nama Koperasi
+            </label>
+            <input
+              type="text"
+              value={kopdesName}
+              onChange={(e) => setKopdesName(e.target.value)}
+              className="kdkmp-field text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+              Desa / Kelurahan (Validasi KTP)
+            </label>
+            <input
+              type="text"
+              value={desaName}
+              onChange={(e) => setDesaName(e.target.value.toUpperCase())}
+              className="kdkmp-field text-sm uppercase"
+            />
+          </div>
+          <div className="grid grid-cols-3 gap-2 sm:col-span-2">
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                Kecamatan
+              </label>
+              <input
+                type="text"
+                value={kecamatan}
+                onChange={(e) => setKecamatan(e.target.value)}
+                className="kdkmp-field text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                Kabupaten
+              </label>
+              <input
+                type="text"
+                value={kabupaten}
+                onChange={(e) => setKabupaten(e.target.value)}
+                className="kdkmp-field text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                Provinsi
+              </label>
+              <input
+                type="text"
+                value={provinsi}
+                onChange={(e) => setProvinsi(e.target.value)}
+                className="kdkmp-field text-sm"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+              Gemini API Key ({desaSlug})
+            </label>
+            <input
+              type="password"
+              value={geminiApiKey}
+              onChange={(e) => setGeminiApiKey(e.target.value)}
+              placeholder={
+                health.gemini_configured
+                  ? '•••••••• (Kosongkan jika tetap pakai key aktif)'
+                  : 'Tempel API Key AI Studio...'
+              }
+              className="kdkmp-field font-mono text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+              Model Gemini AI
+            </label>
+            <select
+              value={geminiModel}
+              onChange={(e) => setGeminiModel(e.target.value)}
+              className="kdkmp-field text-sm"
+            >
+              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Stabil Free Tier)</option>
+              <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
+              <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="space-y-2.5 rounded-2xl border border-zinc-200/80 bg-[#F8F8FA] p-3.5">
+          <label className="flex cursor-pointer items-center gap-2.5 text-xs font-bold text-[#141416]">
+            <input
+              type="checkbox"
+              checked={authRequired}
+              onChange={(e) => setAuthRequired(e.target.checked)}
+              className="h-4 w-4 rounded accent-[#CC2331]"
+            />
+            Wajibkan Login Google untuk membuka halaman /{desaSlug}
+          </label>
+          {authRequired && (
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-zinc-500">
+                Daftar Email Petugas Diizinkan (pisahkan dengan koma; pemilik otomatis diizinkan)
+              </label>
+              <input
+                type="text"
+                value={allowedEmails}
+                onChange={(e) => setAllowedEmails(e.target.value)}
+                placeholder="petugas1@gmail.com, petugas2@gmail.com"
+                className="kdkmp-field text-xs"
+              />
+            </div>
+          )}
+          <label className="flex cursor-pointer items-center gap-2.5 text-xs font-bold text-[#CC2331]">
+            <input
+              type="checkbox"
+              checked={locked}
+              onChange={(e) => setLocked(e.target.checked)}
+              className="h-4 w-4 rounded accent-[#CC2331]"
+            />
+            Kunci Pendataan Desa Ini (tutup semua input &amp; antrean sementara)
+          </label>
+        </div>
+
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={savingConfig}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#141416] px-4 py-2.5 text-xs font-extrabold text-white transition hover:bg-black active:scale-[0.98] disabled:opacity-50"
+          >
+            {savingConfig ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+            Simpan Konfigurasi
+          </button>
+        </div>
+      </form>
+
+      {/* 3. STATUS KONEKSI SERVER & TES */}
       <section className="kdkmp-card p-4 sm:p-5">
         <h2 className="text-sm font-extrabold text-[#141416] sm:text-base">
-          Status Koneksi Server
+          Status &amp; Tes Koneksi Aktif
         </h2>
-        <p className="mt-0.5 text-xs text-zinc-500">
-          Kunci API disimpan aman di server Vercel (atau .env.local di komputer).
-        </p>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="rounded-2xl border border-black/[0.05] bg-[#F8F8FA] p-4">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-2 text-sm font-bold text-[#141416]">
@@ -118,7 +578,7 @@ export function SetupGuidePanel({ health, codeGsContent }: SetupGuidePanelProps)
                 <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
                   <Database className="h-4 w-4" />
                 </span>
-                Google Spreadsheet
+                Spreadsheet &amp; Drive
               </span>
               {health.sheet_configured ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
@@ -133,7 +593,14 @@ export function SetupGuidePanel({ health, codeGsContent }: SetupGuidePanelProps)
               )}
             </div>
             <p className="mt-2 text-xs text-zinc-500">
-              Apps Script + <code className="font-mono">LockService</code> anti-tabrakan.
+              Mode:{' '}
+              <code className="font-mono font-semibold text-zinc-700">
+                {health.storage_mode === 'google_oauth'
+                  ? 'Google OAuth API'
+                  : health.storage_mode === 'apps_script'
+                    ? 'Apps Script WebApp'
+                    : 'Belum Terhubung'}
+              </code>
             </p>
             <button
               type="button"
@@ -142,7 +609,7 @@ export function SetupGuidePanel({ health, codeGsContent }: SetupGuidePanelProps)
               className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-bold text-[#141416] transition hover:bg-zinc-50 active:scale-[0.98] disabled:opacity-40 sm:w-auto"
             >
               {testing === 'sheet' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Tes Spreadsheet
+              Tes Spreadsheet &amp; Drive
             </button>
           </div>
         </div>
@@ -156,71 +623,58 @@ export function SetupGuidePanel({ health, codeGsContent }: SetupGuidePanelProps)
             }`}
           >
             <div className="font-semibold">{testResult.message}</div>
-            {testResult.sheetUrl && (
-              <a
-                href={testResult.sheetUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-1 inline-flex items-center gap-1 text-xs font-bold underline"
-              >
-                Buka Google Spreadsheet <ExternalLink className="h-3 w-3" />
-              </a>
-            )}
+            <div className="mt-1 flex flex-wrap gap-3">
+              {testResult.sheetUrl && (
+                <a
+                  href={testResult.sheetUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-bold underline"
+                >
+                  Buka Google Spreadsheet <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+              {testResult.folderUrl && (
+                <a
+                  href={testResult.folderUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-bold underline"
+                >
+                  Buka Folder Drive Foto <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
           </div>
         )}
       </section>
 
-      {/* PANDUAN PASANG GOOGLE SPREADSHEET */}
-      <section className="kdkmp-card p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-extrabold text-[#141416] sm:text-base">
-            Script Google Spreadsheet (Code.gs)
-          </h2>
-          <button
-            type="button"
-            onClick={handleCopyScript}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#141416] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-black active:scale-[0.98]"
-          >
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-            {copied ? 'Script Tersalin!' : 'Salin Code.gs'}
-          </button>
-        </div>
-
-        <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-zinc-600 sm:text-sm">
-          <li>
-            Buka Google Spreadsheet target → menu <strong>Ekstensi → Apps Script</strong>.
-          </li>
-          <li>
-            Tempel script <strong>Code.gs</strong> terbaru. Foto KTP & KK otomatis diarsipkan ke folder Google Drive Anda, lalu link dan preview gambarnya langsung masuk ke Spreadsheet.
-          </li>
-          <li>
-            Klik <strong>Deploy → New deployment</strong> (atau <em>Manage deployments → Edit → New version</em> jika update) → pilih <strong>Web app</strong> (Execute as: <strong>Me</strong>, Who has access: <strong>Anyone</strong>).
-          </li>
-          <li>
-            Masukkan URL <code className="font-mono">/exec</code> & <code className="font-mono">GEMINI_API_KEY</code> ke Environment Variables Vercel.
-          </li>
-        </ol>
-
-        <details className="mt-4 rounded-2xl border border-zinc-200/80 bg-[#F8F8FA] p-3">
-          <summary className="cursor-pointer text-xs font-bold text-[#141416]">
-            Lihat Isi google-apps-script/Code.gs
-          </summary>
-          <pre className="mt-3 max-h-72 overflow-auto rounded-xl bg-[#141416] p-3.5 font-mono text-[11px] leading-relaxed text-zinc-100">
+      {/* 4. FALLBACK APPS SCRIPT (OPTIONAL) */}
+      <details className="kdkmp-card p-4 sm:p-5">
+        <summary className="flex cursor-pointer items-center justify-between text-xs font-extrabold text-[#141416] sm:text-sm">
+          <span>Mode Manual / Alternatif: Google Apps Script ({desaSlug}/Code.gs)</span>
+          <Lock className="h-4 w-4 text-zinc-400" />
+        </summary>
+        <div className="mt-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-zinc-500">
+              Pakai cara ini hanya jika belum memakai Google OAuth. Env fallback:{' '}
+              <code className="font-mono font-bold text-zinc-700">{envKeys.gas_url}</code>
+            </p>
+            <button
+              type="button"
+              onClick={handleCopyScript}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#141416] px-3 py-1.5 text-xs font-bold text-white hover:bg-black"
+            >
+              {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? 'Script Tersalin!' : 'Salin Code.gs'}
+            </button>
+          </div>
+          <pre className="max-h-64 overflow-auto rounded-xl bg-[#141416] p-3.5 font-mono text-[11px] leading-relaxed text-zinc-100">
             {codeGsContent}
           </pre>
-        </details>
-      </section>
-
-      {/* CARA KUNCI SETELAH SELESAI */}
-      <section className="rounded-2xl border border-[#CC2331]/15 bg-[#FDF2F3]/80 p-4 sm:p-5">
-        <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#141416]">
-          <Lock className="h-4 w-4 text-[#CC2331]" />
-          Kunci Aplikasi Setelah Input Selesai
-        </h3>
-        <p className="mt-1 text-xs leading-relaxed text-zinc-700 sm:text-sm">
-          Setelah Spreadsheet diserahkan, ubah <code className="rounded bg-white px-1.5 py-0.5 font-mono font-bold text-[#CC2331]">APP_LOCKED=true</code> di Vercel (lalu Redeploy) atau pause/hapus project Vercel Anda.
-        </p>
-      </section>
+        </div>
+      </details>
     </div>
   );
 }

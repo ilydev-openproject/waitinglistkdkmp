@@ -1,3 +1,4 @@
+import { requireResolvedVillage } from '@/villages';
 import {
   cleanText,
   crossCheckKtpWithKk,
@@ -243,13 +244,17 @@ async function callModel(
 
 export async function extractKtpAndKkWithGemini(
   ktpImage: ImageInput | null,
-  kkImage: ImageInput | null
+  kkImage: ImageInput | null,
+  villageSlug?: string
 ): Promise<OcrExtractionResponse> {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  const configuredModel = (process.env.GEMINI_MODEL || '').trim();
+  const village = await requireResolvedVillage(villageSlug);
+  const apiKey = village.geminiApiKey;
+  const configuredModel = village.geminiModel;
 
   if (!apiKey) {
-    throw new Error('GEMINI_API_KEY belum diatur di environment server (.env.local / Vercel).');
+    throw new Error(
+      `Gemini API Key belum diatur untuk ${village.kopdesName}. Isi di tab Koneksi atau ${village.envKeys.gemini}.`
+    );
   }
   if (!ktpImage && !kkImage) {
     throw new Error('Unggah minimal satu foto (KTP atau KK) untuk dibaca.');
