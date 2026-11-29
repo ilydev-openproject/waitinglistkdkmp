@@ -416,16 +416,15 @@ export function HomePortal({ initialVillages, initialSession }: HomePortalProps)
                       <ArrowRight className="h-4 w-4" />
                     </div>
 
-                    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-white/55 p-4 text-center backdrop-blur-[2px]">
-                      <span className="mb-2 inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 ring-1 ring-amber-200/80 shadow-xs">
-                        <Wrench className="h-5 w-5" />
+                    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1.5 bg-white/60 p-4 text-center backdrop-blur-[2px]">
+                      <span className="mb-1 inline-flex h-9 w-9 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 ring-1 ring-amber-200/80 shadow-xs">
+                        <Wrench className="h-4 w-4" />
                       </span>
                       <span className="rounded-full bg-[#141416] px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-white shadow-xs">
                         Under Maintenance
                       </span>
-                      <p className="mt-1.5 max-w-[230px] text-xs font-semibold text-zinc-600">
-                        Koperasi desa lainnya sedang dalam tahap persiapan sistem.
-                      </p>
+                      <p className="mt-0.5 text-sm font-extrabold text-[#141416]">{v.name}</p>
+                      <p className="font-mono text-[11px] font-bold text-zinc-500">/{v.slug}</p>
                     </div>
                   </div>
                 ))}
