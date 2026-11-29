@@ -357,20 +357,24 @@ export function HomePortal({ initialVillages, initialSession }: HomePortalProps)
             })}
 
             {tab === 'all' && !query.trim() && (
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              <>
                 {[
-                  {slug: 'sumbersoko', name: 'Desa Sumbersoko'},
-                  {slug: 'porang-paring', name: 'Desa Porang Paring'},
-                  {slug: 'wegil', name: 'Desa Wegil'},
-                  {slug: 'kedungwinong', name: 'Desa Kedungwinong'},
-                  {slug: 'baleadi', name: 'Desa Baleadi'},
-                  {slug: 'cengkalsewu', name: 'Desa Cengkalsewu'},
-                  {slug: 'kedumulyo', name: 'Desa Kedumulyo'},
-                  {slug: 'kasiyan', name: 'Desa Kasiyan'},
-                  {slug: 'gadudero', name: 'Desa Gadudero'},
+                  {slug: 'sumbersoko', name: 'Desa Sumbersoko', kopdes: 'Kopdes Merah Putih Desa Sumbersoko'},
+                  {slug: 'porang-paring', name: 'Desa Porang Paring', kopdes: 'Kopdes Merah Putih Desa Porang Paring'},
+                  {slug: 'wegil', name: 'Desa Wegil', kopdes: 'Kopdes Merah Putih Desa Wegil'},
+                  {slug: 'kedungwinong', name: 'Desa Kedungwinong', kopdes: 'Kopdes Merah Putih Desa Kedungwinong'},
+                  {slug: 'baleadi', name: 'Desa Baleadi', kopdes: 'Kopdes Merah Putih Desa Baleadi'},
+                  {slug: 'cengkalsewu', name: 'Desa Cengkalsewu', kopdes: 'Kopdes Merah Putih Desa Cengkalsewu'},
+                  {slug: 'kedumulyo', name: 'Desa Kedumulyo', kopdes: 'Kopdes Merah Putih Desa Kedumulyo'},
+                  {slug: 'kasiyan', name: 'Desa Kasiyan', kopdes: 'Kopdes Merah Putih Desa Kasiyan'},
+                  {slug: 'gadudero', name: 'Desa Gadudero', kopdes: 'Kopdes Merah Putih Desa Gadudero'},
                 ].map(v => (
-                  <div key={v.slug} className="kdkmp-card relative flex cursor-not-allowed flex-col justify-between overflow-hidden p-4 select-none sm:p-5">
-                    <div className="pointer-events-none opacity-65 blur-[3px]">
+                  <div
+                    key={v.slug}
+                    className="kdkmp-card relative flex flex-col justify-between overflow-hidden p-4 select-none sm:p-5"
+                  >
+                    {/* Card content — mirroring active card, blurred behind overlay */}
+                    <div className="pointer-events-none blur-[2px] opacity-60">
                       <div>
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-center gap-3">
@@ -382,7 +386,7 @@ export function HomePortal({ initialVillages, initialSession }: HomePortalProps)
                                 /{v.slug}
                               </span>
                               <h3 className="mt-1 text-sm font-extrabold leading-snug text-[#141416] sm:text-base">
-                                {v.name}
+                                {v.kopdes}
                               </h3>
                             </div>
                           </div>
@@ -395,40 +399,43 @@ export function HomePortal({ initialVillages, initialSession }: HomePortalProps)
 
                         <div className="mt-3 flex items-center gap-1.5 text-xs text-zinc-500">
                           <MapPin className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-                          <span className="truncate">{v.name} • Kec. Sukolilo • Kab. Pati</span>
+                          <span className="truncate">
+                            {v.name} • Kec. Sukolilo • Kab. Pati
+                          </span>
                         </div>
 
                         <div className="mt-3 flex flex-wrap gap-1.5">
                           <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-1 text-[11px] font-semibold text-zinc-500">
                             <Sparkles className="h-3 w-3" />
-                            Gemini AI: Segera Hadir
+                            Gemini AI: Belum Diset
                           </span>
                           <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-1 text-[11px] font-semibold text-zinc-500">
                             <Database className="h-3 w-3" />
-                            Sheet &amp; Drive: Segera Hadir
+                            Sheet &amp; Drive: Belum Diset
                           </span>
                         </div>
                       </div>
                     </div>
 
-                    <div className="mt-4 flex items-center justify-between border-t border-zinc-100 pt-3 text-xs font-extrabold text-zinc-400">
+                    <div className="pointer-events-none mt-4 flex items-center justify-between border-t border-zinc-100 pt-3 text-xs font-extrabold text-[#CC2331] blur-[2px] opacity-60">
                       <span>Segera Tersedia</span>
                       <ArrowRight className="h-4 w-4" />
                     </div>
 
-                    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1.5 bg-white/60 p-4 text-center backdrop-blur-[2px]">
+                    {/* Overlay */}
+                    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 bg-white/60 p-4 text-center backdrop-blur-[1px]">
                       <span className="mb-1 inline-flex h-9 w-9 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 ring-1 ring-amber-200/80 shadow-xs">
                         <Wrench className="h-4 w-4" />
                       </span>
-                      <span className="rounded-full bg-[#141416] px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-white shadow-xs">
+                      <span className="rounded-full bg-[#141416] px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-white shadow-xs">
                         Under Maintenance
                       </span>
-                      <p className="mt-0.5 text-sm font-extrabold text-[#141416]">{v.name}</p>
+                      <p className="mt-1 text-sm font-extrabold text-[#141416]">{v.kopdes}</p>
                       <p className="font-mono text-[11px] font-bold text-zinc-500">/{v.slug}</p>
                     </div>
                   </div>
                 ))}
-              </div>
+              </>
             )}
           </div>
         )}
