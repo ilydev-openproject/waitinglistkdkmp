@@ -7,12 +7,19 @@ import {
   listStoredVillages,
   type StoredVillageRecord,
 } from '@/lib/villageStore';
+import { BATUREJO_VILLAGE } from './baturejo';
 import { KUWAWUR_VILLAGE } from './kuwawur';
 import { PAKEM_VILLAGE, type VillageConfig, type VillageEnvKeys } from './pakem';
+import { SUMBERSOKO_VILLAGE } from './sumbersoko';
 
 export type { VillageConfig, VillageEnvKeys } from './pakem';
 
-export const VILLAGES: VillageConfig[] = [PAKEM_VILLAGE, KUWAWUR_VILLAGE];
+export const VILLAGES: VillageConfig[] = [
+  PAKEM_VILLAGE,
+  KUWAWUR_VILLAGE,
+  BATUREJO_VILLAGE,
+  SUMBERSOKO_VILLAGE,
+];
 
 export interface ResolvedVillageConfig {
   slug: string;

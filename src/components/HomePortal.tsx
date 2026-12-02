@@ -359,7 +359,6 @@ export function HomePortal({ initialVillages, initialSession }: HomePortalProps)
             {tab === 'all' && !query.trim() && (
               <>
                 {[
-                  {slug: 'sumbersoko', name: 'Desa Sumbersoko', kopdes: 'Kopdes Merah Putih Desa Sumbersoko'},
                   {slug: 'porang-paring', name: 'Desa Porang Paring', kopdes: 'Kopdes Merah Putih Desa Porang Paring'},
                   {slug: 'wegil', name: 'Desa Wegil', kopdes: 'Kopdes Merah Putih Desa Wegil'},
                   {slug: 'kedungwinong', name: 'Desa Kedungwinong', kopdes: 'Kopdes Merah Putih Desa Kedungwinong'},
