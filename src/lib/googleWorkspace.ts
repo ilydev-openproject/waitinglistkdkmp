@@ -184,7 +184,6 @@ export async function provisionSpreadsheetAndDrive(params: {
       body: JSON.stringify({
         properties: {
           title: sheetTitle,
-          locale: 'id_ID',
           timeZone: 'Asia/Jakarta',
         },
         sheets: [
