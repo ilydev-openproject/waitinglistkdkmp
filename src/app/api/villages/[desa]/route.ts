@@ -34,6 +34,8 @@ export async function PATCH(
     }
 
     const body = await req.json();
+    const resetGoogleWorkspace = body.reset_google_workspace === true;
+
     await upsertStoredVillage(village.slug, {
       kopdes_name:
         typeof body.kopdes_name === 'string' ? cleanText(body.kopdes_name) || village.kopdesName : village.kopdesName,
@@ -63,12 +65,12 @@ export async function PATCH(
         typeof body.gas_secret_token === 'string'
           ? cleanText(body.gas_secret_token)
           : village.gasSecretToken,
-      owner_email: village.ownerEmail,
-      refresh_token: village.refreshToken,
-      spreadsheet_id: village.spreadsheetId,
-      spreadsheet_url: village.spreadsheetUrl,
-      drive_folder_id: village.driveFolderId,
-      drive_folder_url: village.driveFolderUrl,
+      owner_email: resetGoogleWorkspace ? '' : village.ownerEmail,
+      refresh_token: resetGoogleWorkspace ? '' : village.refreshToken,
+      spreadsheet_id: resetGoogleWorkspace ? '' : village.spreadsheetId,
+      spreadsheet_url: resetGoogleWorkspace ? '' : village.spreadsheetUrl,
+      drive_folder_id: resetGoogleWorkspace ? '' : village.driveFolderId,
+      drive_folder_url: resetGoogleWorkspace ? '' : village.driveFolderUrl,
     });
 
     const updated = await getResolvedVillageConfig(village.slug);
