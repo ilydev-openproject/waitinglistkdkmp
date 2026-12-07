@@ -163,14 +163,22 @@ export function WaitingListPanel({
     return items.filter((item) => {
       if (statusFilter && item.status_antrean !== statusFilter) return false;
       if (!q) return true;
+      const inMember = Array.isArray(item.anggota_keluarga)
+        ? item.anggota_keluarga.some(
+            (m) =>
+              String(m.nama_lengkap || '').toLowerCase().includes(q) ||
+              String(m.nik || '').includes(q)
+          )
+        : false;
       return (
-        item.nama_lengkap.toLowerCase().includes(q) ||
-        item.nik.includes(q) ||
-        item.no_kk.includes(q) ||
-        (item.queue_code || '').toLowerCase().includes(q) ||
-        item.dusun.toLowerCase().includes(q) ||
-        item.alamat.toLowerCase().includes(q) ||
-        item.no_hp.includes(q)
+        String(item.nama_lengkap || '').toLowerCase().includes(q) ||
+        String(item.nik || '').includes(q) ||
+        String(item.no_kk || '').includes(q) ||
+        String(item.queue_code || '').toLowerCase().includes(q) ||
+        String(item.dusun || '').toLowerCase().includes(q) ||
+        String(item.alamat || '').toLowerCase().includes(q) ||
+        String(item.no_hp || '').includes(q) ||
+        inMember
       );
     });
   }, [items, globalSearch, statusFilter]);
@@ -270,43 +278,45 @@ export function WaitingListPanel({
 
   return (
     <div className="space-y-4 pb-24 sm:pb-10">
-      {/* INTERACTIVE 2x2 MOBILE / 4-COL DESKTOP KPI CARDS (NO TRUNCATION!) */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatCard
-          label="Total Antrean"
-          value={stats.total}
-          active={statusFilter === ''}
-          onClick={() => setStatusFilter('')}
-          icon={<Layers className="h-4 w-4 text-[#CC2331]" />}
-          iconBg="bg-[#FDF2F3]"
-        />
-        <StatCard
-          label="Menunggu"
-          value={stats.counts['MENUNGGU']}
-          active={statusFilter === 'MENUNGGU'}
-          onClick={() => setStatusFilter(statusFilter === 'MENUNGGU' ? '' : 'MENUNGGU')}
-          icon={<Clock className="h-4 w-4 text-amber-600" />}
-          iconBg="bg-amber-50"
-        />
-        <StatCard
-          label="Terverifikasi"
-          value={stats.counts['TERVERIFIKASI']}
-          active={statusFilter === 'TERVERIFIKASI'}
-          onClick={() =>
-            setStatusFilter(statusFilter === 'TERVERIFIKASI' ? '' : 'TERVERIFIKASI')
-          }
-          icon={<ShieldCheck className="h-4 w-4 text-blue-600" />}
-          iconBg="bg-blue-50"
-        />
-        <StatCard
-          label="Sudah Ambil"
-          value={stats.counts['SUDAH AMBIL']}
-          active={statusFilter === 'SUDAH AMBIL'}
-          onClick={() => setStatusFilter(statusFilter === 'SUDAH AMBIL' ? '' : 'SUDAH AMBIL')}
-          icon={<PackageCheck className="h-4 w-4 text-emerald-600" />}
-          iconBg="bg-emerald-50"
-        />
-      </div>
+      {/* INTERACTIVE 2x2 MOBILE / 4-COL DESKTOP KPI CARDS (HIDDEN DURING SEARCH SO RESULTS SHOW IMMEDIATELY) */}
+      {!globalSearch.trim() && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <StatCard
+            label="Total Antrean"
+            value={stats.total}
+            active={statusFilter === ''}
+            onClick={() => setStatusFilter('')}
+            icon={<Layers className="h-4 w-4 text-[#CC2331]" />}
+            iconBg="bg-[#FDF2F3]"
+          />
+          <StatCard
+            label="Menunggu"
+            value={stats.counts['MENUNGGU']}
+            active={statusFilter === 'MENUNGGU'}
+            onClick={() => setStatusFilter(statusFilter === 'MENUNGGU' ? '' : 'MENUNGGU')}
+            icon={<Clock className="h-4 w-4 text-amber-600" />}
+            iconBg="bg-amber-50"
+          />
+          <StatCard
+            label="Terverifikasi"
+            value={stats.counts['TERVERIFIKASI']}
+            active={statusFilter === 'TERVERIFIKASI'}
+            onClick={() =>
+              setStatusFilter(statusFilter === 'TERVERIFIKASI' ? '' : 'TERVERIFIKASI')
+            }
+            icon={<ShieldCheck className="h-4 w-4 text-blue-600" />}
+            iconBg="bg-blue-50"
+          />
+          <StatCard
+            label="Sudah Ambil"
+            value={stats.counts['SUDAH AMBIL']}
+            active={statusFilter === 'SUDAH AMBIL'}
+            onClick={() => setStatusFilter(statusFilter === 'SUDAH AMBIL' ? '' : 'SUDAH AMBIL')}
+            icon={<PackageCheck className="h-4 w-4 text-emerald-600" />}
+            iconBg="bg-emerald-50"
+          />
+        </div>
+      )}
 
       {/* FILTER & ACTIONS CARD */}
       <div className="kdkmp-card space-y-3 p-4">
@@ -425,11 +435,11 @@ export function WaitingListPanel({
         </div>
       ) : (
         <div className="space-y-3">
-          {filtered.map((item) => {
+          {filtered.map((item, idx) => {
             const isBusy = busyCode === item.queue_code;
             return (
               <article
-                key={item.queue_code || item.nik}
+                key={`${item.queue_code || 'row'}-${item.nik}-${idx}`}
                 className="kdkmp-card overflow-visible p-4 transition hover:border-zinc-300/80"
               >
                 {/* TOP HEADER: AVATAR + FULL NAME + CODE + STATUS */}
