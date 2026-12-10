@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { normalizeDesil } from '@/lib/desil';
 import { getServerSession } from '@/lib/session';
 import { readJsonBody, RequestBodyError, validateImageData } from '@/lib/requestBody';
 import {
@@ -206,6 +207,7 @@ export async function POST(req: Request) {
       link_foto_kk: cleanText(raw.link_foto_kk),
       ocr_source: cleanText(raw.ocr_source) || 'manual',
       catatan: cleanText(raw.catatan),
+      desil: normalizeDesil(raw.desil),
       anggota_keluarga: members,
     };
 
