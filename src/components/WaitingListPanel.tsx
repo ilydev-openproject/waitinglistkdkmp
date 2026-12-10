@@ -25,6 +25,7 @@ import { DESIL_VALUES, getDesilMeta } from '@/lib/desil';
 import type { ApplicantRecord, HealthStatus, QueueStatus } from '@/lib/types';
 import { QUEUE_STATUSES } from '@/lib/validators';
 import { BoxSelect, type BoxSelectOption } from './BoxSelect';
+import { CekDesilWidget } from './CekDesilWidget';
 import { LoadingProgressPopup } from './LoadingProgressPopup';
 
 const STATUS_SELECT_OPTIONS: BoxSelectOption<QueueStatus>[] = [
@@ -691,6 +692,19 @@ export function WaitingListPanel({
             </div>
 
             {/* GROUPED INSET DETAIL LIST */}
+            <div className="mb-3">
+              <CekDesilWidget
+                nik={detailRecord.nik}
+                currentDesil={detailRecord.desil}
+                onDesilDetected={(desil) => {
+                  setDetailRecord((prev) => (prev ? { ...prev, desil } : null));
+                  if (detailRecord.queue_code) {
+                    handleDesilChange(detailRecord.queue_code, desil);
+                  }
+                }}
+              />
+            </div>
+
             <div className="divide-y divide-zinc-100 overflow-hidden rounded-2xl border border-black/[0.05] bg-white">
               <DetailLine label="NIK" value={detailRecord.nik} mono />
               <DetailLine label="No. KK" value={detailRecord.no_kk} mono />

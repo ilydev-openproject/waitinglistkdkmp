@@ -43,6 +43,7 @@ import {
   validateNikInfo,
 } from '@/lib/validators';
 import { BoxSelect, type BoxSelectOption } from './BoxSelect';
+import { CekDesilWidget } from './CekDesilWidget';
 import { DESIL_VALUES, getDesilMeta } from '@/lib/desil';
 import { FamilyMembersTable } from './FamilyMembersTable';
 import { LoadingProgressPopup } from './LoadingProgressPopup';
@@ -1639,7 +1640,7 @@ export function ScanAndInputForm({
               </div>
             </div>
 
-            <div className="rounded-2xl border border-zinc-200/80 bg-[#F8F8FA] p-3.5">
+            <div className="space-y-3 rounded-2xl border border-zinc-200/80 bg-[#F8F8FA] p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
@@ -1664,7 +1665,15 @@ export function ScanAndInputForm({
                   Cek di Kemensos ↗
                 </a>
               </div>
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
+
+              <CekDesilWidget
+                nik={form.nik}
+                currentDesil={form.desil}
+                autoLoad
+                onDesilDetected={(desil) => updateField('desil', desil)}
+              />
+
+              <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   onClick={() => updateField('desil', '')}
