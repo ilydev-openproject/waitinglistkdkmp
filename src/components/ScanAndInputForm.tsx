@@ -641,6 +641,84 @@ export function ScanAndInputForm({
     }
   };
 
+  const renderDesilSection = () => (
+    <div className="space-y-3 rounded-2xl border border-zinc-200/80 bg-[#F8F8FA] p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+            Desil Cek Bansos (Opsional)
+          </label>
+          <p className="text-[11px] text-zinc-500">
+            Desil 1–4 Hijau • Desil 5–6 Kuning • Desil 7–10 Merah
+          </p>
+        </div>
+        <a
+          href="https://cekbansos.kemensos.go.id/"
+          target="_blank"
+          rel="noreferrer"
+          onClick={() => {
+            const text = form.nama_lengkap || form.nik;
+            if (text && typeof navigator !== 'undefined' && navigator.clipboard) {
+              navigator.clipboard.writeText(text).catch(() => {});
+            }
+          }}
+          className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#141416] transition hover:bg-zinc-50"
+        >
+          Cek di Kemensos ↗
+        </a>
+      </div>
+
+      <CekDesilWidget
+        nik={form.nik}
+        currentDesil={form.desil}
+        autoLoad
+        onDesilDetected={(desil) => updateField('desil', desil)}
+      />
+
+      <div className="flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          onClick={() => updateField('desil', '')}
+          className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
+            !form.desil
+              ? 'border-[#141416] bg-[#141416] text-white'
+              : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50'
+          }`}
+        >
+          Belum
+        </button>
+        {DESIL_VALUES.map((d) => {
+          const meta = getDesilMeta(d);
+          const active = form.desil === d;
+          const activeCls =
+            meta.tier === 'green'
+              ? 'border-emerald-600 bg-emerald-600 text-white'
+              : meta.tier === 'yellow'
+                ? 'border-amber-500 bg-amber-500 text-white'
+                : 'border-[#CC2331] bg-[#CC2331] text-white';
+          const idleCls =
+            meta.tier === 'green'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+              : meta.tier === 'yellow'
+                ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                : 'border-red-200 bg-red-50 text-[#CC2331] hover:bg-red-100';
+          return (
+            <button
+              key={d}
+              type="button"
+              onClick={() => updateField('desil', d)}
+              className={`min-w-[38px] rounded-xl border px-2.5 py-1.5 text-xs font-extrabold transition ${
+                active ? activeCls : idleCls
+              }`}
+            >
+              {d}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
   const nikCheck = validateNikInfo(form.nik);
   const expectedDesa = health.defaults.desa || 'PAKEM';
   const residencyCheck = checkVillageResidency(form.desa_kelurahan, expectedDesa);
@@ -1230,6 +1308,10 @@ export function ScanAndInputForm({
             </div>
           </section>
 
+          <section className="kdkmp-card p-4 sm:p-5">
+            {renderDesilSection()}
+          </section>
+
           {/* FROSTED BOTTOM BAR TAHAP 1 */}
           <div className="fixed inset-x-0 bottom-0 z-30 border-t border-black/[0.06] bg-white/90 px-3.5 py-3 backdrop-blur-xl sm:static sm:rounded-2xl sm:border sm:p-4 sm:shadow-xs">
             <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
@@ -1640,81 +1722,7 @@ export function ScanAndInputForm({
               </div>
             </div>
 
-            <div className="space-y-3 rounded-2xl border border-zinc-200/80 bg-[#F8F8FA] p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                    Desil Cek Bansos (Opsional)
-                  </label>
-                  <p className="text-[11px] text-zinc-500">
-                    Desil 1–4 Hijau • Desil 5–6 Kuning • Desil 7–10 Merah
-                  </p>
-                </div>
-                <a
-                  href="https://cekbansos.kemensos.go.id/"
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={() => {
-                    const text = form.nama_lengkap || form.nik;
-                    if (text && typeof navigator !== 'undefined' && navigator.clipboard) {
-                      navigator.clipboard.writeText(text).catch(() => {});
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#141416] transition hover:bg-zinc-50"
-                >
-                  Cek di Kemensos ↗
-                </a>
-              </div>
-
-              <CekDesilWidget
-                nik={form.nik}
-                currentDesil={form.desil}
-                autoLoad
-                onDesilDetected={(desil) => updateField('desil', desil)}
-              />
-
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => updateField('desil', '')}
-                  className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
-                    !form.desil
-                      ? 'border-[#141416] bg-[#141416] text-white'
-                      : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50'
-                  }`}
-                >
-                  Belum
-                </button>
-                {DESIL_VALUES.map((d) => {
-                  const meta = getDesilMeta(d);
-                  const active = form.desil === d;
-                  const activeCls =
-                    meta.tier === 'green'
-                      ? 'border-emerald-600 bg-emerald-600 text-white'
-                      : meta.tier === 'yellow'
-                        ? 'border-amber-500 bg-amber-500 text-white'
-                        : 'border-[#CC2331] bg-[#CC2331] text-white';
-                  const idleCls =
-                    meta.tier === 'green'
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                      : meta.tier === 'yellow'
-                        ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                        : 'border-red-200 bg-red-50 text-[#CC2331] hover:bg-red-100';
-                  return (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => updateField('desil', d)}
-                      className={`min-w-[38px] rounded-xl border px-2.5 py-1.5 text-xs font-extrabold transition ${
-                        active ? activeCls : idleCls
-                      }`}
-                    >
-                      {d}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            {renderDesilSection()}
           </section>
 
           {/* FROSTED BOTTOM BAR TAHAP 2 */}
