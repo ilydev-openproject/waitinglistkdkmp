@@ -21,6 +21,7 @@ import {
   X,
   PackageCheck,
 } from 'lucide-react';
+import { DESIL_VALUES, getDesilMeta } from '@/lib/desil';
 import type { ApplicantRecord, HealthStatus, QueueStatus } from '@/lib/types';
 import { QUEUE_STATUSES } from '@/lib/validators';
 import { BoxSelect, type BoxSelectOption } from './BoxSelect';
@@ -32,6 +33,23 @@ const STATUS_SELECT_OPTIONS: BoxSelectOption<QueueStatus>[] = [
   { value: 'DIHUBUNGI', label: 'DIHUBUNGI', dotClass: 'bg-purple-500' },
   { value: 'SUDAH AMBIL', label: 'SUDAH AMBIL', dotClass: 'bg-emerald-500' },
   { value: 'DITOLAK', label: 'DITOLAK', dotClass: 'bg-[#CC2331]' },
+];
+
+const DESIL_SELECT_OPTIONS: BoxSelectOption<string>[] = [
+  { value: '', label: 'Desil: Belum Dicek', dotClass: 'bg-zinc-400' },
+  ...DESIL_VALUES.map((d) => {
+    const meta = getDesilMeta(d);
+    return {
+      value: d,
+      label:
+        meta.tier === 'green'
+          ? `Desil ${d} • Hijau`
+          : meta.tier === 'yellow'
+            ? `Desil ${d} • Kuning`
+            : `Desil ${d} • Merah`,
+      dotClass: meta.dotClass,
+    };
+  }),
 ];
 
 interface WaitingListPanelProps {
@@ -212,6 +230,42 @@ export function WaitingListPanel({
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memperbarui status.');
+    } finally {
+      setBusyCode(null);
+    }
+  };
+
+  const handleDesilChange = async (queueCode: string, nextDesil: string) => {
+    setBusyCode(queueCode);
+    setError('');
+    try {
+      const res = await fetch(
+        `/api/applicants/${encodeURIComponent(queueCode)}?desa=${encodeURIComponent(desaSlug)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ desil: nextDesil, desa: desaSlug }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || 'Gagal memperbarui Desil.');
+      }
+      setItems((prev) => {
+        const next = prev.map((row) =>
+          row.queue_code === queueCode
+            ? { ...row, desil: data.desil ?? nextDesil, updated_at: data.updated_at || row.updated_at }
+            : row
+        );
+        try {
+          sessionStorage.setItem(cacheKey, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memperbarui Desil.');
     } finally {
       setBusyCode(null);
     }
@@ -465,6 +519,17 @@ export function WaitingListPanel({
                       >
                         {item.status_antrean}
                       </span>
+                      {item.desil && (() => {
+                        const desilMeta = getDesilMeta(item.desil);
+                        return (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ring-1 ${desilMeta.badgeClass}`}
+                          >
+                            <span className={`h-1.5 w-1.5 rounded-full ${desilMeta.dotClass}`} />
+                            {desilMeta.shortLabel}
+                          </span>
+                        );
+                      })()}
                     </div>
 
                     <h3 className="mt-1.5 break-words text-base font-extrabold leading-snug text-[#141416]">
@@ -522,17 +587,31 @@ export function WaitingListPanel({
 
                 {/* INTERACTIVE ACTION FOOTER (SPACIOUS ON MOBILE, ZERO HIDDEN TEXT) */}
                 <div className="mt-3 flex flex-col gap-2 border-t border-zinc-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="w-full sm:w-48">
-                    <BoxSelect
-                      compact
-                      align="left"
-                      disabled={isBusy}
-                      value={item.status_antrean}
-                      options={STATUS_SELECT_OPTIONS}
-                      onChange={(val) =>
-                        item.queue_code && handleStatusChange(item.queue_code, val)
-                      }
-                    />
+                  <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                    <div className="sm:w-44">
+                      <BoxSelect
+                        compact
+                        align="left"
+                        disabled={isBusy}
+                        value={item.status_antrean}
+                        options={STATUS_SELECT_OPTIONS}
+                        onChange={(val) =>
+                          item.queue_code && handleStatusChange(item.queue_code, val)
+                        }
+                      />
+                    </div>
+                    <div className="sm:w-40">
+                      <BoxSelect
+                        compact
+                        align="left"
+                        disabled={isBusy}
+                        value={item.desil || ''}
+                        options={DESIL_SELECT_OPTIONS}
+                        onChange={(val) =>
+                          item.queue_code && handleDesilChange(item.queue_code, val)
+                        }
+                      />
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center">

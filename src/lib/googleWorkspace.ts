@@ -1,3 +1,4 @@
+import { normalizeDesil } from './desil';
 import { refreshGoogleAccessToken } from './googleOAuth';
 import type { ApplicantRecord, DuplicateCheckResponse, KkMember, QueueStatus } from './types';
 import { digitsOnly } from './validators';
@@ -44,6 +45,7 @@ const WAITING_HEADERS = [
   'Terakhir Update',
   'Preview Foto KTP',
   'Preview Foto KK',
+  'Desil',
 ];
 
 const ANGGOTA_HEADERS = [
@@ -478,6 +480,7 @@ export async function listApplicantsDirect(params: {
       link_foto_kk: String(r['Link Foto KK'] || ''),
       ocr_source: String(r['Sumber Baca'] || 'manual'),
       catatan: String(r['Catatan'] || ''),
+      desil: normalizeDesil(r['Desil']),
       updated_at: String(r['Terakhir Update'] || ''),
       anggota_keluarga: membersByCode[qCode] || [],
     });
@@ -823,15 +826,31 @@ export async function saveApplicantDirect(params: {
     writtenRowNumber = m?.[1] ? parseInt(m[1], 10) : waitingRows.length + 2;
   }
 
-  if ((previewKtpFormula || previewKkFormula) && writtenRowNumber > 0) {
+  const desilVal = normalizeDesil(a.desil);
+  if ((previewKtpFormula || previewKkFormula || desilVal) && writtenRowNumber > 0) {
+    const extraUpdates: Array<{ range: string; values: string[][] }> = [];
+    if (previewKtpFormula || previewKkFormula) {
+      extraUpdates.push({
+        range: `${SHEET_WAITING_LIST}!AK${writtenRowNumber}:AL${writtenRowNumber}`,
+        values: [[previewKtpFormula, previewKkFormula]],
+      });
+    }
+    if (desilVal || existingRowNumber > 0) {
+      extraUpdates.push({ range: `${SHEET_WAITING_LIST}!AM1`, values: [['Desil']] });
+      extraUpdates.push({
+        range: `${SHEET_WAITING_LIST}!AM${writtenRowNumber}`,
+        values: [[desilVal]],
+      });
+    }
     await googleApiFetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${params.spreadsheetId}/values/${encodeURIComponent(
-        `${SHEET_WAITING_LIST}!AK${writtenRowNumber}:AL${writtenRowNumber}`
-      )}?valueInputOption=USER_ENTERED`,
+      `https://sheets.googleapis.com/v4/spreadsheets/${params.spreadsheetId}/values:batchUpdate`,
       accessToken,
       {
-        method: 'PUT',
-        body: JSON.stringify({ values: [[previewKtpFormula, previewKkFormula]] }),
+        method: 'POST',
+        body: JSON.stringify({
+          valueInputOption: 'USER_ENTERED',
+          data: extraUpdates,
+        }),
       }
     );
   }
@@ -901,7 +920,8 @@ export async function updateStatusDirect(params: {
   refreshToken: string;
   spreadsheetId: string;
   queueCode: string;
-  status: QueueStatus;
+  status?: QueueStatus;
+  desil?: string;
 }) {
   const accessToken = await refreshGoogleAccessToken(params.refreshToken);
   const { waitingRows } = await fetchBothSheetValues(accessToken, params.spreadsheetId);
@@ -910,6 +930,21 @@ export async function updateStatusDirect(params: {
     throw new Error(`Kode antrean ${params.queueCode} tidak ditemukan di Spreadsheet.`);
   }
   const nowStr = formatJakartaTimestamp();
+  const data: Array<{ range: string; values: string[][] }> = [
+    { range: `${SHEET_WAITING_LIST}!AJ${match._rowNumber}`, values: [[nowStr]] },
+  ];
+  if (params.status) {
+    data.push({ range: `${SHEET_WAITING_LIST}!D${match._rowNumber}`, values: [[params.status]] });
+  }
+  const hasDesilUpdate = params.desil !== undefined;
+  const normalizedDesil = hasDesilUpdate ? normalizeDesil(params.desil) : undefined;
+  if (hasDesilUpdate) {
+    data.push({ range: `${SHEET_WAITING_LIST}!AM1`, values: [['Desil']] });
+    data.push({
+      range: `${SHEET_WAITING_LIST}!AM${match._rowNumber}`,
+      values: [[normalizedDesil ?? '']],
+    });
+  }
   await googleApiFetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${params.spreadsheetId}/values:batchUpdate`,
     accessToken,
@@ -917,17 +952,15 @@ export async function updateStatusDirect(params: {
       method: 'POST',
       body: JSON.stringify({
         valueInputOption: 'RAW',
-        data: [
-          { range: `${SHEET_WAITING_LIST}!D${match._rowNumber}`, values: [[params.status]] },
-          { range: `${SHEET_WAITING_LIST}!AJ${match._rowNumber}`, values: [[nowStr]] },
-        ],
+        data,
       }),
     }
   );
   return {
     ok: true,
     queue_code: params.queueCode,
-    status_antrean: params.status,
+    status_antrean: params.status || (String(match['Status Antrean'] || 'MENUNGGU') as QueueStatus),
+    ...(hasDesilUpdate ? { desil: normalizedDesil } : {}),
     updated_at: nowStr,
   };
 }

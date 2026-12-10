@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { normalizeDesil } from '@/lib/desil';
 import { getServerSession } from '@/lib/session';
 import { deleteApplicantFromSheet, updateStatusInSheet } from '@/lib/sheets';
 import type { QueueStatus } from '@/lib/types';
@@ -29,11 +30,24 @@ export async function PATCH(
     }
 
     const { queueCode } = await context.params;
-    const status = upperText(body?.status_antrean) as QueueStatus;
-    if (!QUEUE_STATUSES.includes(status)) {
+    const hasStatus = body?.status_antrean !== undefined;
+    const status = hasStatus ? (upperText(body.status_antrean) as QueueStatus) : undefined;
+    if (hasStatus && (!status || !QUEUE_STATUSES.includes(status))) {
       return NextResponse.json({ ok: false, error: 'Status antrean tidak valid.' }, { status: 422 });
     }
-    const result = await updateStatusInSheet(decodeURIComponent(queueCode), status, village.slug);
+
+    const hasDesil = body?.desil !== undefined;
+    const desil = hasDesil ? normalizeDesil(body.desil) : undefined;
+    if (!hasStatus && !hasDesil) {
+      return NextResponse.json({ ok: false, error: 'Tidak ada data yang diperbarui.' }, { status: 422 });
+    }
+
+    const result = await updateStatusInSheet(
+      decodeURIComponent(queueCode),
+      status,
+      village.slug,
+      desil
+    );
     return NextResponse.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Gagal memperbarui status.';

@@ -184,8 +184,9 @@ export async function saveApplicantToSheet(params: {
 
 export async function updateStatusInSheet(
   queueCode: string,
-  status: QueueStatus,
-  villageSlug?: string
+  status?: QueueStatus,
+  villageSlug?: string,
+  desil?: string
 ) {
   const village = await requireResolvedVillage(villageSlug);
   if (hasDirectOAuth(village)) {
@@ -194,17 +195,20 @@ export async function updateStatusInSheet(
       spreadsheetId: village.spreadsheetId,
       queueCode,
       status,
+      desil,
     });
   }
   return callAppsScript<{
     ok: boolean;
     queue_code: string;
     status_antrean: QueueStatus;
+    desil?: string;
     updated_at: string;
   }>(village, {
     action: 'update_status',
     queue_code: queueCode,
-    status_antrean: status,
+    ...(status ? { status_antrean: status } : {}),
+    ...(desil !== undefined ? { desil } : {}),
   });
 }
 

@@ -103,6 +103,7 @@ export interface ApplicantRecord extends KtpFields {
   link_foto_kk?: string;
   ocr_source: string;
   catatan: string;
+  desil?: string;
   anggota_keluarga: KkMember[];
 }
 
