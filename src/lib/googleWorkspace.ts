@@ -621,18 +621,57 @@ async function uploadPhotoToDriveDirect(
 
 async function getSheetIdsByTitle(accessToken: string, spreadsheetId: string) {
   const meta = await googleApiFetch(
-    `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties(sheetId,title)`,
+    `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties(sheetId,title,gridProperties.columnCount)`,
     accessToken
   );
   const sheets =
-    (meta.sheets as Array<{ properties?: { sheetId?: number; title?: string } }>) || [];
+    (meta.sheets as Array<{
+      properties?: { sheetId?: number; title?: string; gridProperties?: { columnCount?: number } };
+    }>) || [];
   const map: Record<string, number> = {};
+  const colCounts: Record<string, number> = {};
   for (const s of sheets) {
     if (s.properties?.title !== undefined && s.properties.sheetId !== undefined) {
       map[s.properties.title] = s.properties.sheetId;
+      colCounts[s.properties.title] = s.properties.gridProperties?.columnCount ?? 0;
     }
   }
-  return map;
+  return Object.assign(map, { __colCounts: colCounts }) as Record<string, number> & {
+    __colCounts: Record<string, number>;
+  };
+}
+
+/** Expand Waiting_List grid columnCount when an older sheet only has 38 columns (A..AL). */
+async function ensureWaitingListMinColumns(
+  accessToken: string,
+  spreadsheetId: string,
+  minCols = WAITING_HEADERS.length
+) {
+  const meta = await getSheetIdsByTitle(accessToken, spreadsheetId);
+  const sheetId = meta[SHEET_WAITING_LIST];
+  const currentCols = meta.__colCounts?.[SHEET_WAITING_LIST] ?? 0;
+  if (sheetId !== undefined && currentCols > 0 && currentCols < minCols) {
+    await googleApiFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`,
+      accessToken,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          requests: [
+            {
+              updateSheetProperties: {
+                properties: {
+                  sheetId,
+                  gridProperties: { columnCount: minCols },
+                },
+                fields: 'gridProperties.columnCount',
+              },
+            },
+          ],
+        }),
+      }
+    );
+  }
 }
 
 async function deleteRowsByNumbers(
@@ -836,6 +875,7 @@ export async function saveApplicantDirect(params: {
       });
     }
     if (desilVal || existingRowNumber > 0) {
+      await ensureWaitingListMinColumns(accessToken, params.spreadsheetId);
       extraUpdates.push({ range: `${SHEET_WAITING_LIST}!AM1`, values: [['Desil']] });
       extraUpdates.push({
         range: `${SHEET_WAITING_LIST}!AM${writtenRowNumber}`,
@@ -939,6 +979,7 @@ export async function updateStatusDirect(params: {
   const hasDesilUpdate = params.desil !== undefined;
   const normalizedDesil = hasDesilUpdate ? normalizeDesil(params.desil) : undefined;
   if (hasDesilUpdate) {
+    await ensureWaitingListMinColumns(accessToken, params.spreadsheetId);
     data.push({ range: `${SHEET_WAITING_LIST}!AM1`, values: [['Desil']] });
     data.push({
       range: `${SHEET_WAITING_LIST}!AM${match._rowNumber}`,
