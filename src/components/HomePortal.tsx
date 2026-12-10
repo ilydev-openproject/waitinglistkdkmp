@@ -294,7 +294,6 @@ export function HomePortal({ initialVillages, initialSession }: HomePortalProps)
                   {slug: 'wegil', name: 'Desa Wegil', kopdes: 'Kopdes Merah Putih Desa Wegil'},
                   {slug: 'kedungwinong', name: 'Desa Kedungwinong', kopdes: 'Kopdes Merah Putih Desa Kedungwinong'},
                   {slug: 'baleadi', name: 'Desa Baleadi', kopdes: 'Kopdes Merah Putih Desa Baleadi'},
-                  {slug: 'cengkalsewu', name: 'Desa Cengkalsewu', kopdes: 'Kopdes Merah Putih Desa Cengkalsewu'},
                   {slug: 'kedumulyo', name: 'Desa Kedumulyo', kopdes: 'Kopdes Merah Putih Desa Kedumulyo'},
                   {slug: 'kasiyan', name: 'Desa Kasiyan', kopdes: 'Kopdes Merah Putih Desa Kasiyan'},
                   {slug: 'gadudero', name: 'Desa Gadudero', kopdes: 'Kopdes Merah Putih Desa Gadudero'},
