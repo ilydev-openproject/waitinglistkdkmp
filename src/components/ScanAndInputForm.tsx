@@ -55,7 +55,7 @@ interface ImageSlot {
 }
 
 type CardScanStatus = 'idle' | 'scanning' | 'done' | 'error';
-type FormPhase = 'ktp' | 'kk';
+type FormPhase = 'ktp' | 'desil' | 'kk';
 
 interface ScanAndInputFormProps {
   health: HealthStatus;
@@ -532,7 +532,7 @@ export function ScanAndInputForm({
     if (editingRecord) onCancelEdit();
   };
 
-  const validateKtpAndProceed = () => {
+  const validateKtpAndProceed = (nextPhase: 'desil' | 'kk' = 'desil') => {
     setErrorMsg('');
     if (ktpScanStatus === 'scanning') {
       setErrorMsg('Tunggu sebentar, AI masih membaca foto KTP...');
@@ -557,7 +557,7 @@ export function ScanAndInputForm({
       return;
     }
 
-    setPhase('kk');
+    setPhase(nextPhase);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -764,18 +764,18 @@ export function ScanAndInputForm({
     <form onSubmit={handleSubmit} className="space-y-4 pb-28 sm:pb-10">
       {/* SLEEK WIZARD STEP BAR */}
       <div className="kdkmp-card overflow-hidden p-1.5">
-        <div className="grid grid-cols-2 gap-1.5 text-xs">
+        <div className="grid grid-cols-3 gap-1.5 text-xs">
           <button
             type="button"
             onClick={() => setPhase('ktp')}
-            className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 font-bold transition active:scale-[0.98] ${
+            className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 font-bold transition active:scale-[0.98] ${
               phase === 'ktp'
                 ? 'bg-[#CC2331] text-white shadow-xs'
                 : 'bg-[#F8F8FA] text-[#141416] hover:bg-zinc-100'
             }`}
           >
             <span
-              className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-extrabold ${
+              className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold ${
                 phase === 'ktp'
                   ? 'bg-white text-[#CC2331]'
                   : ktpValid
@@ -785,26 +785,49 @@ export function ScanAndInputForm({
             >
               {ktpValid && phase !== 'ktp' ? <Check className="h-3 w-3" /> : '1'}
             </span>
-            <span>Data KTP (Wajib)</span>
+            <span className="truncate">KTP</span>
           </button>
 
           <button
             type="button"
-            onClick={validateKtpAndProceed}
-            className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 font-bold transition active:scale-[0.98] ${
+            onClick={() => validateKtpAndProceed('desil')}
+            className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 font-bold transition active:scale-[0.98] ${
+              phase === 'desil'
+                ? 'bg-[#CC2331] text-white shadow-xs'
+                : 'bg-[#F8F8FA] text-zinc-700 hover:bg-zinc-100'
+            }`}
+          >
+            <span
+              className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold ${
+                phase === 'desil'
+                  ? 'bg-white text-[#CC2331]'
+                  : form.desil
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-zinc-200 text-zinc-600'
+              }`}
+            >
+              {form.desil && phase !== 'desil' ? <Check className="h-3 w-3" /> : '2'}
+            </span>
+            <span className="truncate">Cek Desil</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => validateKtpAndProceed('kk')}
+            className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 font-bold transition active:scale-[0.98] ${
               phase === 'kk'
                 ? 'bg-[#CC2331] text-white shadow-xs'
                 : 'bg-[#F8F8FA] text-zinc-600 hover:bg-zinc-100'
             }`}
           >
             <span
-              className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-extrabold ${
+              className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold ${
                 phase === 'kk' ? 'bg-white text-[#CC2331]' : 'bg-zinc-200 text-zinc-600'
               }`}
             >
-              2
+              3
             </span>
-            <span>KK (Opsional) & LPG</span>
+            <span className="truncate">KK &amp; LPG</span>
           </button>
         </div>
 
@@ -812,7 +835,7 @@ export function ScanAndInputForm({
         <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-zinc-100">
           <div
             className={`h-full rounded-full bg-[#CC2331] transition-all duration-300 ${
-              phase === 'ktp' ? 'w-1/2' : 'w-full'
+              phase === 'ktp' ? 'w-1/3' : phase === 'desil' ? 'w-2/3' : 'w-full'
             }`}
           />
         </div>
@@ -1308,10 +1331,6 @@ export function ScanAndInputForm({
             </div>
           </section>
 
-          <section className="kdkmp-card p-4 sm:p-5">
-            {renderDesilSection()}
-          </section>
-
           {/* FROSTED BOTTOM BAR TAHAP 1 */}
           <div className="fixed inset-x-0 bottom-0 z-30 border-t border-black/[0.06] bg-white/90 px-3.5 py-3 backdrop-blur-xl sm:static sm:rounded-2xl sm:border sm:p-4 sm:shadow-xs">
             <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
@@ -1326,10 +1345,59 @@ export function ScanAndInputForm({
 
               <button
                 type="button"
-                onClick={validateKtpAndProceed}
+                onClick={() => validateKtpAndProceed('desil')}
                 className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#CC2331] px-6 text-sm font-extrabold text-white shadow-[0_6px_18px_rgba(204,35,49,0.25)] transition hover:bg-[#B01B27] active:scale-[0.98] sm:w-auto sm:rounded-xl"
               >
-                <span>Validasi KTP & Lanjut ke KK</span>
+                <span>Validasi KTP &amp; Cek Desil</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ================= PHASE 2: CEK DESIL BANSOS ================= */}
+      {phase === 'desil' && (
+        <>
+          <section className="kdkmp-card space-y-4 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-black/[0.05] bg-[#F8F8FA] px-3.5 py-2.5 text-xs">
+              <div>
+                <p className="font-extrabold text-[#141416]">{form.nama_lengkap || '-'}</p>
+                <p className="font-mono text-[11px] text-zinc-500">NIK: {form.nik || '-'}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhase('ktp')}
+                className="rounded-xl bg-white px-2.5 py-1.5 text-[11px] font-bold text-zinc-700 ring-1 ring-zinc-200 hover:bg-zinc-50"
+              >
+                Ubah KTP
+              </button>
+            </div>
+
+            {renderDesilSection()}
+          </section>
+
+          {/* FROSTED BOTTOM BAR TAHAP 2 (DESIL) */}
+          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-black/[0.06] bg-white/90 px-3.5 py-3 backdrop-blur-xl sm:static sm:rounded-2xl sm:border sm:p-4 sm:shadow-xs">
+            <div className="mx-auto flex max-w-4xl items-center justify-between gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPhase('ktp')}
+                className="inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl border border-zinc-200 bg-white px-4 text-xs font-bold text-[#141416] transition hover:bg-zinc-50 active:scale-[0.98] sm:rounded-xl sm:text-sm"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Kembali
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPhase('kk');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-[#CC2331] px-6 text-sm font-extrabold text-white shadow-[0_6px_18px_rgba(204,35,49,0.25)] transition hover:bg-[#B01B27] active:scale-[0.98] sm:flex-none sm:rounded-xl"
+              >
+                <span>Lanjut ke KK &amp; LPG</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>
@@ -1721,16 +1789,14 @@ export function ScanAndInputForm({
                 />
               </div>
             </div>
-
-            {renderDesilSection()}
           </section>
 
-          {/* FROSTED BOTTOM BAR TAHAP 2 */}
+          {/* FROSTED BOTTOM BAR TAHAP 3 (KK & LPG) */}
           <div className="fixed inset-x-0 bottom-0 z-30 border-t border-black/[0.06] bg-white/90 px-3.5 py-3 backdrop-blur-xl sm:static sm:rounded-2xl sm:border sm:p-4 sm:shadow-xs">
             <div className="mx-auto flex max-w-4xl items-center justify-between gap-2.5">
               <button
                 type="button"
-                onClick={() => setPhase('ktp')}
+                onClick={() => setPhase('desil')}
                 className="inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl border border-zinc-200 bg-white px-4 text-xs font-bold text-[#141416] transition hover:bg-zinc-50 active:scale-[0.98] sm:rounded-xl sm:text-sm"
               >
                 <ArrowLeft className="h-4 w-4" />
