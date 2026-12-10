@@ -25,7 +25,7 @@ export const BATUREJO_VILLAGE: VillageConfig = {
     ).trim(),
   getGasWebappUrl: () => (process.env.GAS_WEBAPP_URL_BATUREJO || '').trim(),
   getGasSecretToken: () =>
-    (process.env.GAS_SECRET_TOKEN_BATUREJO || 'kopdes-baturejo-2026').trim(),
+    (process.env.GAS_SECRET_TOKEN_BATUREJO || '').trim(),
   isLocked: () =>
     String(process.env.APP_LOCKED_BATUREJO ?? 'false').toLowerCase() === 'true',
 };

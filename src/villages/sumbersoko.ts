@@ -26,7 +26,7 @@ export const SUMBERSOKO_VILLAGE: VillageConfig = {
     ).trim(),
   getGasWebappUrl: () => (process.env.GAS_WEBAPP_URL_SUMBERSOKO || '').trim(),
   getGasSecretToken: () =>
-    (process.env.GAS_SECRET_TOKEN_SUMBERSOKO || 'kopdes-sumbersoko-2026').trim(),
+    (process.env.GAS_SECRET_TOKEN_SUMBERSOKO || '').trim(),
   isLocked: () =>
     String(process.env.APP_LOCKED_SUMBERSOKO ?? 'false').toLowerCase() === 'true',
 };

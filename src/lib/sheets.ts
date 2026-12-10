@@ -15,7 +15,7 @@ function hasDirectOAuth(village: ResolvedVillageConfig): boolean {
 
 export async function isSheetConfigured(villageSlug?: string): Promise<boolean> {
   const village = await requireResolvedVillage(villageSlug);
-  return hasDirectOAuth(village) || Boolean(village.gasWebappUrl);
+  return hasDirectOAuth(village) || Boolean(village.gasWebappUrl && village.gasSecretToken);
 }
 
 export async function isAppLocked(villageSlug?: string): Promise<boolean> {
@@ -34,6 +34,9 @@ async function callAppsScript<T>(
     throw new Error(
       `Spreadsheet desa ${village.kopdesName} belum dihubungkan. Buka tab Koneksi untuk menghubungkan akun Google atau ${village.envKeys.gasUrl}.`
     );
+  }
+  if (!secretToken) {
+    throw new Error(`Secret token Apps Script belum diatur. Isi ${village.envKeys.gasToken} dengan token acak yang kuat.`);
   }
   if (!url.startsWith('https://script.google.com/')) {
     throw new Error(`${village.envKeys.gasUrl} harus diawali https://script.google.com/.`);

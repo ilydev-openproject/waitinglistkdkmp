@@ -613,19 +613,6 @@ async function uploadPhotoToDriveDirect(
   }
 
   const fileId = String(uploaded.id);
-  try {
-    await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}/permissions`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ role: 'reader', type: 'anyone' }),
-    });
-  } catch {
-    // Tetap lanjut jika kebijakan domain membatasi sharing publik
-  }
-
   return String(uploaded.webViewLink || `https://drive.google.com/file/d/${fileId}/view`);
 }
 

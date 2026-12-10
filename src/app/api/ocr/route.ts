@@ -1,24 +1,29 @@
 import { NextResponse } from 'next/server';
 import { extractKtpAndKkWithGemini } from '@/lib/gemini';
 import { getServerSession } from '@/lib/session';
+import { readJsonBody, RequestBodyError, validateImageData } from '@/lib/requestBody';
 import { canUserAccessVillage, getResolvedVillageConfig } from '@/villages';
 
 export const maxDuration = 60;
 
 function parseDataUrl(input: unknown): { mimeType: string; base64Data: string } | null {
   if (typeof input !== 'string' || !input.trim()) return null;
+  validateImageData(input);
   const match = input.trim().match(/^data:([^;]+);base64,(.+)$/);
-  if (match) {
-    return { mimeType: match[1], base64Data: match[2] };
-  }
-  return { mimeType: 'image/jpeg', base64Data: input.trim() };
+  const mimeType = match ? match[1].toLowerCase() : 'image/jpeg';
+  const base64Data = match ? match[2] : input.trim();
+  return { mimeType, base64Data };
 }
 
 export async function POST(req: Request) {
   const { searchParams } = new URL(req.url);
 
   try {
-    const body = await req.json();
+    const payload = await readJsonBody(req, 12 * 1024 * 1024);
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new RequestBodyError('Format permintaan tidak valid.', 400);
+    }
+    const body = payload as Record<string, unknown>;
     const desaSlug = typeof body?.desa === 'string' ? body.desa : searchParams.get('desa');
     const [village, session] = await Promise.all([
       getResolvedVillageConfig(desaSlug),
@@ -47,6 +52,7 @@ export async function POST(req: Request) {
     return NextResponse.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Gagal membaca foto dokumen.';
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    const status = err instanceof RequestBodyError ? err.status : 500;
+    return NextResponse.json({ ok: false, error: message }, { status });
   }
 }

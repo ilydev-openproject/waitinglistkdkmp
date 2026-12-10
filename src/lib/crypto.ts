@@ -1,13 +1,16 @@
 import crypto from 'node:crypto';
 
 function getSigningSecret(): string {
-  const secret =
+  const configuredSecret =
     process.env.AUTH_SECRET ||
     process.env.APP_ENCRYPTION_KEY ||
     process.env.GOOGLE_CLIENT_SECRET ||
-    process.env.GAS_SECRET_TOKEN ||
-    'kdkmp-dev-local-fallback-secret-change-in-prod';
-  return secret.trim();
+    process.env.GAS_SECRET_TOKEN;
+  if (configuredSecret?.trim()) return configuredSecret.trim();
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('AUTH_SECRET harus diatur di environment produksi.');
+  }
+  return 'kdkmp-dev-local-fallback-secret-change-in-prod';
 }
 
 function getAesKey(): Buffer {

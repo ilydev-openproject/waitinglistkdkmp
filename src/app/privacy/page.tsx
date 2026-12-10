@@ -53,8 +53,10 @@ export default function PrivacyPage() {
             <h2 className="font-bold text-[#141416]">2. Penyimpanan &amp; Keamanan Data</h2>
             <p className="mt-1">
               Token otorisasi disimpan dalam kondisi terenkripsi untuk menjaga koneksi otomatis
-              antara portal desa dan Google Spreadsheet/Drive Anda. Aplikasi tidak menjual,
-              menyewakan, atau membagikan data pribadi pengguna kepada pihak ketiga mana pun.
+              antara portal desa dan Google Spreadsheet/Drive Anda. Jika fitur pembacaan AI
+              digunakan, foto KTP/KK dikirim ke Gemini API yang dikonfigurasi untuk desa tersebut
+              agar datanya dapat dibaca. Foto yang diarsipkan di Google Drive tetap mengikuti
+              izin akun pemilik Drive; aplikasi tidak membuat file baru dapat diakses publik.
             </p>
           </div>
 

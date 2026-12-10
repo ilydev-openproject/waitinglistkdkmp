@@ -17,6 +17,20 @@ export function isGoogleOAuthConfigured(): boolean {
   return Boolean(clientId && clientSecret);
 }
 
+export function sanitizeReturnTo(value: unknown, origin: string): string {
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) {
+    return '/';
+  }
+
+  try {
+    const target = new URL(value, origin);
+    if (target.origin !== new URL(origin).origin) return '/';
+    return `${target.pathname}${target.search}${target.hash}`;
+  } catch {
+    return '/';
+  }
+}
+
 export function buildGoogleAuthUrl(params: { origin: string; state: string }): string {
   const { clientId } = getGoogleOAuthConfig();
   if (!clientId) {

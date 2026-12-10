@@ -13,7 +13,6 @@ import {
   Lock,
   LogIn,
   LogOut,
-  RotateCcw,
   Save,
   Sparkles,
   Wand2,
@@ -60,7 +59,6 @@ export function SetupGuidePanel({
   } | null>(null);
 
   const [provisioning, setProvisioning] = useState(false);
-  const [resetting, setResetting] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [actionMsg, setActionMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -116,40 +114,6 @@ export function SetupGuidePanel({
       });
     } finally {
       setProvisioning(false);
-    }
-  };
-
-  const handleResetGoogleWorkspace = async () => {
-    const ownerLabel = health.owner_email ? ` (${health.owner_email})` : '';
-    const confirmed = window.confirm(
-      `Reset koneksi Google${ownerLabel} beserta link Spreadsheet & Folder Drive untuk desa ini? File di Google Drive tidak dihapus, hanya diputuskan dari portal agar bisa dihubungkan ke email Google lain.`
-    );
-    if (!confirmed) return;
-
-    setResetting(true);
-    setActionMsg(null);
-    try {
-      const res = await fetch(`/api/villages/${encodeURIComponent(desaSlug)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reset_google_workspace: true }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || 'Gagal mereset koneksi Google.');
-      }
-      setActionMsg({
-        ok: true,
-        text: 'Koneksi Google, Spreadsheet, & Drive berhasil di-reset. Silakan login dengan email Google yang benar lalu klik Buat Otomatis Sheet & Drive.',
-      });
-      if (data.health) onHealthUpdated?.(data.health);
-    } catch (err) {
-      setActionMsg({
-        ok: false,
-        text: err instanceof Error ? err.message : 'Gagal mereset koneksi Google.',
-      });
-    } finally {
-      setResetting(false);
     }
   };
 
@@ -322,35 +286,20 @@ export function SetupGuidePanel({
                   </p>
                 </div>
 
-                {sessionUser && (!health.owner_email || sessionUser.email.toLowerCase() === health.owner_email.toLowerCase()) && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={provisioning || resetting}
-                      onClick={handleProvisionAuto}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-bold text-[#141416] transition hover:bg-zinc-50 disabled:opacity-50"
-                    >
-                      {provisioning ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Wand2 className="h-3.5 w-3.5 text-[#CC2331]" />
-                      )}
-                      Buat Spreadsheet &amp; Drive Baru
-                    </button>
-                    <button
-                      type="button"
-                      disabled={provisioning || resetting}
-                      onClick={handleResetGoogleWorkspace}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-[#CC2331] transition hover:bg-red-100 disabled:opacity-50"
-                    >
-                      {resetting ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <RotateCcw className="h-3.5 w-3.5" />
-                      )}
-                      Reset Email &amp; Sheet/Drive
-                    </button>
-                  </div>
+                {sessionUser && health.can_manage && (
+                  <button
+                    type="button"
+                    disabled={provisioning}
+                    onClick={handleProvisionAuto}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-bold text-[#141416] transition hover:bg-zinc-50 disabled:opacity-50"
+                  >
+                    {provisioning ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Wand2 className="h-3.5 w-3.5 text-[#CC2331]" />
+                    )}
+                    Buat Spreadsheet &amp; Drive Baru
+                  </button>
                 )}
               </div>
 
@@ -573,11 +522,11 @@ export function SetupGuidePanel({
         <div className="flex justify-end">
           <button
             type="submit"
-            disabled={savingConfig}
+            disabled={savingConfig || !health.can_manage}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#141416] px-4 py-2.5 text-xs font-extrabold text-white transition hover:bg-black active:scale-[0.98] disabled:opacity-50"
           >
             {savingConfig ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-            Simpan Konfigurasi
+            {health.can_manage ? 'Simpan Konfigurasi' : 'Login akun pemilik untuk mengubah'}
           </button>
         </div>
       </form>
@@ -614,7 +563,7 @@ export function SetupGuidePanel({
             </p>
             <button
               type="button"
-              disabled={!health.gemini_configured || testing !== null}
+              disabled={!health.can_manage || !health.gemini_configured || testing !== null}
               onClick={() => handleTest('gemini')}
               className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-bold text-[#141416] transition hover:bg-zinc-50 active:scale-[0.98] disabled:opacity-40 sm:w-auto"
             >
@@ -655,7 +604,7 @@ export function SetupGuidePanel({
             </p>
             <button
               type="button"
-              disabled={!health.sheet_configured || testing !== null}
+              disabled={!health.can_manage || !health.sheet_configured || testing !== null}
               onClick={() => handleTest('sheet')}
               className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs font-bold text-[#141416] transition hover:bg-zinc-50 active:scale-[0.98] disabled:opacity-40 sm:w-auto"
             >

@@ -77,7 +77,7 @@ function mergeVillageConfig(
   const envGasUrl = seed ? seed.getGasWebappUrl() : (process.env[envKeys.gasUrl] || '').trim();
   const envGasToken = seed
     ? seed.getGasSecretToken()
-    : (process.env[envKeys.gasToken] || `kopdes-${slug}-2026`).trim();
+    : (process.env[envKeys.gasToken] || '').trim();
   const envLocked = seed
     ? seed.isLocked()
     : String(process.env[envKeys.lock] ?? 'false').toLowerCase() === 'true';
@@ -167,9 +167,17 @@ export function isVillageAdmin(
   village: ResolvedVillageConfig,
   userEmail?: string | null
 ): boolean {
-  if (!village.ownerEmail) return true;
+  if (!village.ownerEmail) return false;
   const clean = String(userEmail || '').trim().toLowerCase();
   return Boolean(clean && clean === village.ownerEmail.toLowerCase());
+}
+
+export function canClaimVillage(
+  village: ResolvedVillageConfig,
+  userEmail?: string | null
+): boolean {
+  const clean = String(userEmail || '').trim().toLowerCase();
+  return Boolean(clean && (!village.ownerEmail || clean === village.ownerEmail.toLowerCase()));
 }
 
 export function buildVillageHealth(
@@ -177,7 +185,7 @@ export function buildVillageHealth(
   session?: AuthSession | null
 ): HealthStatus {
   const usesOAuth = Boolean(village.refreshToken && village.spreadsheetId);
-  const usesAppsScript = !usesOAuth && Boolean(village.gasWebappUrl);
+  const usesAppsScript = !usesOAuth && Boolean(village.gasWebappUrl && village.gasSecretToken);
   const storageMode: HealthStatus['storage_mode'] = usesOAuth
     ? 'google_oauth'
     : usesAppsScript
@@ -202,12 +210,13 @@ export function buildVillageHealth(
     oauth_configured: isGoogleOAuthConfigured(),
     database_configured: isDatabaseConfigured(),
     storage_mode: storageMode,
-    owner_email: village.ownerEmail,
-    spreadsheet_url: village.spreadsheetUrl,
-    drive_folder_url: village.driveFolderUrl,
+    owner_email: isVillageAdmin(village, session?.email) ? village.ownerEmail : '',
+    spreadsheet_url: isVillageAdmin(village, session?.email) ? village.spreadsheetUrl : '',
+    drive_folder_url: isVillageAdmin(village, session?.email) ? village.driveFolderUrl : '',
     auth_required: village.authRequired,
-    allowed_emails: village.allowedEmails,
+    allowed_emails: isVillageAdmin(village, session?.email) ? village.allowedEmails : '',
     access_denied: village.authRequired && !canUserAccessVillage(village, session?.email),
+    can_manage: canClaimVillage(village, session?.email),
     env_keys: {
       gemini: village.envKeys.gemini,
       gas_url: village.envKeys.gasUrl,

@@ -23,13 +23,16 @@ Aplikasi web mobile-first (**Next.js + TypeScript + Tailwind CSS**) untuk memban
 2. Klik **Ekstensi (Extensions) → Apps Script**.
 3. Hapus kode bawaan, salin seluruh isi [`google-apps-script/Code.gs`](google-apps-script/Code.gs) lalu tempel.
 4. *(Opsional)* Isi `DRIVE_FOLDER_ID` jika foto KTP/KK ingin diarsipkan ke folder Google Drive; biarkan kosong `''` jika hanya butuh data teks di Spreadsheet.
-5. Klik **Terapkan (Deploy) → Deployment baru → Web app**:
+5. Buat token acak yang kuat, lalu isi `SECRET_TOKEN` di Apps Script dan `GAS_SECRET_TOKEN` pada environment aplikasi dengan nilai yang sama.
+6. Klik **Terapkan (Deploy) → Deployment baru → Web app**:
    - **Execute as**: `Me`
    - **Who has access**: `Anyone`
-6. Salin URL Web App (`https://script.google.com/macros/s/.../exec`).
+7. Salin URL Web App (`https://script.google.com/macros/s/.../exec`).
+
+**Keamanan:** template Apps Script sekarang menolak request jika `SECRET_TOKEN` belum diisi dan menyimpan foto tanpa izin publik. Setelah mengganti kode, terbitkan versi deployment Apps Script yang baru dan rotasi token di Apps Script serta environment aplikasi. Foto yang diunggah oleh versi lama mungkin masih memiliki akses "siapa saja dengan link"; perubahan kode tidak mengubah izin file lama, jadi pemilik Drive perlu meninjau dan mencabut izin tersebut secara manual.
 
 ### 2. Menjalankan di Lokal (Testing)
-Salin `.env.example` menjadi `.env.local`, isi nilai `GEMINI_API_KEY` dan `GAS_WEBAPP_URL`:
+Salin `.env.example` menjadi `.env.local`, isi nilai `GEMINI_API_KEY`, `GAS_WEBAPP_URL`, dan `GAS_SECRET_TOKEN`:
 
 ```bash
 cp .env.example .env.local
@@ -44,7 +47,7 @@ Buka `http://localhost:3000`.
    - `GEMINI_API_KEY` (dari https://aistudio.google.com/apikey)
    - `GEMINI_MODEL` (`gemini-3-flash-preview`)
    - `GAS_WEBAPP_URL` (URL `/exec` dari langkah 1)
-   - `GAS_SECRET_TOKEN` (harus sama dengan `SECRET_TOKEN` di `Code.gs`, default `kopdes-pakem-2026`)
+   - `GAS_SECRET_TOKEN` (buat token acak yang kuat; nilainya harus sama dengan `SECRET_TOKEN` di `Code.gs`)
    - `APP_LOCKED` (`false`)
    - `NEXT_PUBLIC_DEFAULT_DESA` (`PAKEM`)
 3. Deploy dan bagikan URL `https://...vercel.app` ke grup manager KDKMP!

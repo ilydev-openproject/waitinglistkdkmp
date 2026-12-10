@@ -15,7 +15,7 @@
  * 6. Salin URL Web App (.../exec) ke GAS_WEBAPP_URL di Vercel / .env.local.
  */
 
-var SECRET_TOKEN = 'kopdes-baturejo-2026';
+var SECRET_TOKEN = ''; // Isi dengan token acak yang sama dengan GAS_SECRET_TOKEN_BATUREJO.
 var DRIVE_FOLDER_ID = ''; // Kosongkan agar otomatis membuat folder arsip di Google Drive Anda
 var SAVE_PHOTOS_ENABLED = true;
 var SHEET_WAITING_LIST = 'Waiting_List';
@@ -102,7 +102,10 @@ function doPost(e) {
 
 function handleRequest(payload) {
   try {
-    if (SECRET_TOKEN && String(payload.secret_token || '') !== String(SECRET_TOKEN)) {
+    if (!SECRET_TOKEN) {
+      return jsonResponse({ ok: false, error: 'SECRET_TOKEN belum dikonfigurasi.' });
+    }
+    if (String(payload.secret_token || '') !== String(SECRET_TOKEN)) {
       return jsonResponse({ ok: false, error: 'Secret token tidak cocok.' });
     }
 
@@ -646,11 +649,6 @@ function uploadPhotoToDrive(folder, dataUrlOrBase64, fileName) {
   var bytes = Utilities.base64Decode(base64);
   var blob = Utilities.newBlob(bytes, mime, fileName);
   var file = folder.createFile(blob);
-  try {
-    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  } catch (err) {
-    // Tetap kembalikan URL file jika kebijakan org membatasi sharing publik
-  }
   return file.getUrl();
 }
 

@@ -5,8 +5,8 @@ import { getServerSession } from '@/lib/session';
 import { getGoogleAccount, upsertStoredVillage } from '@/lib/villageStore';
 import {
   buildVillageHealth,
+  canClaimVillage,
   getResolvedVillageConfig,
-  isVillageAdmin,
 } from '@/villages';
 
 export const dynamic = 'force-dynamic';
@@ -41,11 +41,11 @@ export async function POST(
         { status: 401 }
       );
     }
-    if (!isVillageAdmin(village, session.email)) {
+    if (!canClaimVillage(village, session.email)) {
       return NextResponse.json(
         {
           ok: false,
-          error: `Desa ini sudah terhubung ke pemilik ${village.ownerEmail}. Gunakan akun tersebut untuk setup ulang.`,
+          error: 'Desa ini sudah terhubung ke akun pemilik. Gunakan akun tersebut untuk setup ulang.',
         },
         { status: 403 }
       );

@@ -3,7 +3,7 @@ import { getServerSession } from '@/lib/session';
 import { pingSpreadsheet } from '@/lib/sheets';
 import {
   buildVillageHealth,
-  canUserAccessVillage,
+  canClaimVillage,
   getResolvedVillageConfig,
 } from '@/villages';
 
@@ -32,10 +32,10 @@ export async function POST(req: Request) {
   if (!village) {
     return NextResponse.json({ ok: false, error: 'Desa tidak ditemukan.' }, { status: 404 });
   }
-  if (!canUserAccessVillage(village, session?.email)) {
+  if (!session?.email || !canClaimVillage(village, session.email)) {
     return NextResponse.json(
-      { ok: false, error: 'Akses ditolak. Silakan login dengan akun Google yang diizinkan.' },
-      { status: 403 }
+      { ok: false, error: 'Hanya pemilik desa yang dapat mengetes koneksi. Silakan login dengan akun pemilik.' },
+      { status: session?.email ? 403 : 401 }
     );
   }
   if (village.locked) {

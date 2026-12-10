@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/session';
+import { readJsonBody, RequestBodyError, validateImageData } from '@/lib/requestBody';
 import {
   checkDuplicateInSheet,
   listApplicantsFromSheet,
@@ -80,7 +81,11 @@ export async function POST(req: Request) {
   const { searchParams } = new URL(req.url);
 
   try {
-    const body = await req.json();
+    const payload = await readJsonBody(req, 12 * 1024 * 1024);
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new RequestBodyError('Format permintaan tidak valid.', 400);
+    }
+    const body = payload as Record<string, unknown>;
     const desaSlug = typeof body?.desa === 'string' ? body.desa : searchParams.get('desa');
     const [village, session] = await Promise.all([
       getResolvedVillageConfig(desaSlug),
@@ -102,7 +107,11 @@ export async function POST(req: Request) {
       );
     }
 
-    const raw = body?.applicant || body || {};
+    const raw = (
+      body?.applicant && typeof body.applicant === 'object' && !Array.isArray(body.applicant)
+        ? body.applicant
+        : body
+    ) as Record<string, unknown>;
 
     const nik = digitsOnly(raw.nik);
     const noKk = digitsOnly(raw.no_kk);
@@ -117,11 +126,17 @@ export async function POST(req: Request) {
     if (noKk && !isValid16Digit(noKk)) {
       return NextResponse.json({ ok: false, error: 'No. KK harus tepat 16 digit angka (atau kosongkan jika belum ada).' }, { status: 422 });
     }
+    validateImageData(body.ktp_base64);
+    validateImageData(body.kk_base64);
 
     const rawMembers: Array<Record<string, unknown>> = Array.isArray(raw.anggota_keluarga)
       ? raw.anggota_keluarga
       : [];
+    if (rawMembers.length > 100) {
+      return NextResponse.json({ ok: false, error: 'Jumlah anggota KK melebihi batas 100 orang.' }, { status: 422 });
+    }
     const members: KkMember[] = rawMembers
+      .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object' && !Array.isArray(m)))
       .map((m, i) => ({
         no_urut: Number(m.no_urut) || i + 1,
         nik: digitsOnly(m.nik),
@@ -215,7 +230,9 @@ export async function POST(req: Request) {
     });
   } catch (err) {
     const e = err as Error & { code?: string };
-    const status = e.code === 'DUPLICATE_NIK' || e.code === 'DUPLICATE_KK' ? 409 : 500;
+    const status = err instanceof RequestBodyError
+      ? err.status
+      : e.code === 'DUPLICATE_NIK' || e.code === 'DUPLICATE_KK' ? 409 : 500;
     return NextResponse.json({ ok: false, code: e.code || '', error: e.message }, { status });
   }
 }

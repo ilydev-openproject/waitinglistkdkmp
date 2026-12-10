@@ -67,7 +67,7 @@ export const PAKEM_VILLAGE: VillageConfig = {
     (
       process.env.GAS_SECRET_TOKEN_PAKEM ||
       process.env.GAS_SECRET_TOKEN ||
-      'kopdes-pakem-2026'
+      ''
     ).trim(),
   isLocked: () =>
     String(process.env.APP_LOCKED_PAKEM ?? process.env.APP_LOCKED ?? 'false').toLowerCase() ===

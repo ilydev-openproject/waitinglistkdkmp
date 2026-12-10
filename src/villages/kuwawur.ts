@@ -25,7 +25,7 @@ export const KUWAWUR_VILLAGE: VillageConfig = {
     ).trim(),
   getGasWebappUrl: () => (process.env.GAS_WEBAPP_URL_KUWAWUR || '').trim(),
   getGasSecretToken: () =>
-    (process.env.GAS_SECRET_TOKEN_KUWAWUR || 'kopdes-kuwawur-2026').trim(),
+    (process.env.GAS_SECRET_TOKEN_KUWAWUR || '').trim(),
   isLocked: () =>
     String(process.env.APP_LOCKED_KUWAWUR ?? 'false').toLowerCase() === 'true',
 };

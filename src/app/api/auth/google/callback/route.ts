@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
-import { exchangeCodeForTokens, fetchGoogleUserInfo } from '@/lib/googleOAuth';
+import { exchangeCodeForTokens, fetchGoogleUserInfo, sanitizeReturnTo } from '@/lib/googleOAuth';
 import {
   buildCookieOptions,
   encodeSessionToken,
@@ -32,9 +32,7 @@ export async function GET(req: Request) {
   try {
     if (savedState) {
       const parsed = JSON.parse(Buffer.from(savedState, 'base64url').toString('utf8'));
-      if (typeof parsed?.returnTo === 'string' && parsed.returnTo.startsWith('/')) {
-        returnTo = parsed.returnTo;
-      }
+      returnTo = sanitizeReturnTo(parsed?.returnTo, origin);
     }
   } catch {
     returnTo = '/';

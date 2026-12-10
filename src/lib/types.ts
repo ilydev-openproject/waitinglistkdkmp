@@ -146,6 +146,7 @@ export interface HealthStatus {
   auth_required?: boolean;
   allowed_emails?: string;
   access_denied?: boolean;
+  can_manage?: boolean;
   env_keys?: {
     gemini: string;
     gas_url: string;
