@@ -9,6 +9,7 @@ import {
 } from '@/lib/villageStore';
 import { BATUREJO_VILLAGE } from './baturejo';
 import { CENGKALSEWU_VILLAGE } from './cengkalsewu';
+import { KASIYAN_VILLAGE } from './kasiyan';
 import { KEDUMULYO_VILLAGE } from './kedumulyo';
 import { KUWAWUR_VILLAGE } from './kuwawur';
 import { PAKEM_VILLAGE, type VillageConfig, type VillageEnvKeys } from './pakem';
@@ -23,6 +24,7 @@ export const VILLAGES: VillageConfig[] = [
   SUMBERSOKO_VILLAGE,
   CENGKALSEWU_VILLAGE,
   KEDUMULYO_VILLAGE,
+  KASIYAN_VILLAGE,
 ];
 
 export interface ResolvedVillageConfig {
