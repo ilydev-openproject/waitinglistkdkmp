@@ -292,9 +292,7 @@ export function HomePortal({ initialVillages, initialSession }: HomePortalProps)
                 {[
                   {slug: 'porang-paring', name: 'Desa Porang Paring', kopdes: 'Kopdes Merah Putih Desa Porang Paring'},
                   {slug: 'wegil', name: 'Desa Wegil', kopdes: 'Kopdes Merah Putih Desa Wegil'},
-                  {slug: 'kedungwinong', name: 'Desa Kedungwinong', kopdes: 'Kopdes Merah Putih Desa Kedungwinong'},
                   {slug: 'baleadi', name: 'Desa Baleadi', kopdes: 'Kopdes Merah Putih Desa Baleadi'},
-                  {slug: 'gadudero', name: 'Desa Gadudero', kopdes: 'Kopdes Merah Putih Desa Gadudero'},
                 ].map(v => (
                   <div
                     key={v.slug}
