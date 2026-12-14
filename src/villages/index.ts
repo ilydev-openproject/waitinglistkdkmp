@@ -7,6 +7,7 @@ import {
   listStoredVillages,
   type StoredVillageRecord,
 } from '@/lib/villageStore';
+import { BALEADI_VILLAGE } from './baleadi';
 import { BATUREJO_VILLAGE } from './baturejo';
 import { CENGKALSEWU_VILLAGE } from './cengkalsewu';
 import { GADUDERO_VILLAGE } from './gadudero';
@@ -31,6 +32,7 @@ export const VILLAGES: VillageConfig[] = [
   GADUDERO_VILLAGE,
   KEDUNGWINONG_VILLAGE,
   WEGIL_VILLAGE,
+  BALEADI_VILLAGE,
 ];
 
 export interface ResolvedVillageConfig {

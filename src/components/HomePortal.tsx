@@ -291,7 +291,6 @@ export function HomePortal({ initialVillages, initialSession }: HomePortalProps)
               <>
                 {[
                   {slug: 'porang-paring', name: 'Desa Porang Paring', kopdes: 'Kopdes Merah Putih Desa Porang Paring'},
-                  {slug: 'baleadi', name: 'Desa Baleadi', kopdes: 'Kopdes Merah Putih Desa Baleadi'},
                 ].map(v => (
                   <div
                     key={v.slug}
