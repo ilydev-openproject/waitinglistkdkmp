@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { normalizeDesil } from '@/lib/desil';
+import { formatPickupDates, parsePickupDates } from '@/lib/pickupHistory';
 import { getServerSession } from '@/lib/session';
 import { readJsonBody, RequestBodyError, validateImageData } from '@/lib/requestBody';
 import {
@@ -208,6 +209,9 @@ export async function POST(req: Request) {
       ocr_source: cleanText(raw.ocr_source) || 'manual',
       catatan: cleanText(raw.catatan),
       desil: normalizeDesil(raw.desil),
+      ...(raw.riwayat_ambil !== undefined
+        ? { riwayat_ambil: formatPickupDates(parsePickupDates(String(raw.riwayat_ambil))) }
+        : {}),
       anggota_keluarga: members,
     };
 

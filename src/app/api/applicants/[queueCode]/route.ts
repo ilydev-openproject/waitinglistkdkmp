@@ -38,7 +38,10 @@ export async function PATCH(
 
     const hasDesil = body?.desil !== undefined;
     const desil = hasDesil ? normalizeDesil(body.desil) : undefined;
-    if (!hasStatus && !hasDesil) {
+    const hasRiwayat = body?.riwayat_ambil !== undefined;
+    const addPickupToday = body?.add_pickup_today === true;
+
+    if (!hasStatus && !hasDesil && !hasRiwayat && !addPickupToday) {
       return NextResponse.json({ ok: false, error: 'Tidak ada data yang diperbarui.' }, { status: 422 });
     }
 
@@ -46,7 +49,11 @@ export async function PATCH(
       decodeURIComponent(queueCode),
       status,
       village.slug,
-      desil
+      desil,
+      {
+        ...(hasRiwayat ? { riwayat_ambil: String(body.riwayat_ambil || '') } : {}),
+        ...(addPickupToday ? { add_pickup_today: true } : {}),
+      }
     );
     return NextResponse.json(result);
   } catch (err) {

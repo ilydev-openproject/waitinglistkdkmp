@@ -22,6 +22,12 @@ import {
   PackageCheck,
 } from 'lucide-react';
 import { DESIL_VALUES, getDesilMeta } from '@/lib/desil';
+import {
+  countPickupsInMonth,
+  formatPickupDates,
+  getCurrentJakartaMonth,
+  getEffectivePickupDates,
+} from '@/lib/pickupHistory';
 import type { ApplicantRecord, HealthStatus, QueueStatus } from '@/lib/types';
 import { QUEUE_STATUSES } from '@/lib/validators';
 import { BoxSelect, type BoxSelectOption } from './BoxSelect';
@@ -109,6 +115,7 @@ export function WaitingListPanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [selectedMonth, setSelectedMonth] = useState(() => getCurrentJakartaMonth());
 
   const [busyCode, setBusyCode] = useState<string | null>(null);
   const [detailRecord, setDetailRecord] = useState<ApplicantRecord | null>(null);
@@ -166,16 +173,25 @@ export function WaitingListPanel({
       'SUDAH AMBIL': 0,
       DITOLAK: 0,
     };
+    let monthlyPickupsTotal = 0;
+    let monthlyPickupCitizens = 0;
     for (const item of items) {
       if (counts[item.status_antrean] !== undefined) {
         counts[item.status_antrean]++;
+      }
+      const c = countPickupsInMonth(item, selectedMonth);
+      if (c > 0) {
+        monthlyPickupsTotal += c;
+        monthlyPickupCitizens++;
       }
     }
     return {
       total: items.length,
       counts,
+      monthlyPickupsTotal,
+      monthlyPickupCitizens,
     };
-  }, [items]);
+  }, [items, selectedMonth]);
 
   const filtered = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
@@ -202,7 +218,11 @@ export function WaitingListPanel({
     });
   }, [items, globalSearch, statusFilter]);
 
-  const handleStatusChange = async (queueCode: string, nextStatus: QueueStatus) => {
+  const patchApplicantRow = async (
+    queueCode: string,
+    payload: Record<string, unknown>,
+    fallbackError: string
+  ) => {
     setBusyCode(queueCode);
     setError('');
     try {
@@ -211,17 +231,22 @@ export function WaitingListPanel({
         {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status_antrean: nextStatus, desa: desaSlug }),
+          body: JSON.stringify({ ...payload, desa: desaSlug }),
         }
       );
       const data = await res.json();
       if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || 'Gagal memperbarui status.');
+        throw new Error(data?.error || fallbackError);
       }
+      const applyPatch = (row: ApplicantRecord): ApplicantRecord => ({
+        ...row,
+        status_antrean: (data.status_antrean as QueueStatus) || row.status_antrean,
+        ...(data.desil !== undefined ? { desil: data.desil } : {}),
+        ...(data.riwayat_ambil !== undefined ? { riwayat_ambil: data.riwayat_ambil } : {}),
+        updated_at: data.updated_at || row.updated_at,
+      });
       setItems((prev) => {
-        const next = prev.map((row) =>
-          row.queue_code === queueCode ? { ...row, status_antrean: nextStatus } : row
-        );
+        const next = prev.map((row) => (row.queue_code === queueCode ? applyPatch(row) : row));
         try {
           sessionStorage.setItem(cacheKey, JSON.stringify(next));
         } catch {
@@ -229,47 +254,36 @@ export function WaitingListPanel({
         }
         return next;
       });
+      setDetailRecord((prev) => (prev?.queue_code === queueCode ? applyPatch(prev) : prev));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memperbarui status.');
+      setError(err instanceof Error ? err.message : fallbackError);
     } finally {
       setBusyCode(null);
     }
   };
 
-  const handleDesilChange = async (queueCode: string, nextDesil: string) => {
-    setBusyCode(queueCode);
-    setError('');
-    try {
-      const res = await fetch(
-        `/api/applicants/${encodeURIComponent(queueCode)}?desa=${encodeURIComponent(desaSlug)}`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ desil: nextDesil, desa: desaSlug }),
-        }
-      );
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || 'Gagal memperbarui Desil.');
-      }
-      setItems((prev) => {
-        const next = prev.map((row) =>
-          row.queue_code === queueCode
-            ? { ...row, desil: data.desil ?? nextDesil, updated_at: data.updated_at || row.updated_at }
-            : row
-        );
-        try {
-          sessionStorage.setItem(cacheKey, JSON.stringify(next));
-        } catch {
-          // ignore
-        }
-        return next;
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memperbarui Desil.');
-    } finally {
-      setBusyCode(null);
-    }
+  const handleStatusChange = (queueCode: string, nextStatus: QueueStatus) =>
+    patchApplicantRow(queueCode, { status_antrean: nextStatus }, 'Gagal memperbarui status.');
+
+  const handleDesilChange = (queueCode: string, nextDesil: string) =>
+    patchApplicantRow(queueCode, { desil: nextDesil }, 'Gagal memperbarui Desil.');
+
+  const handleAddPickupToday = (queueCode: string) =>
+    patchApplicantRow(
+      queueCode,
+      { add_pickup_today: true, status_antrean: 'SUDAH AMBIL' },
+      'Gagal mencatat pengambilan gas.'
+    );
+
+  const handleRemovePickupDate = (record: ApplicantRecord, indexToRemove: number) => {
+    if (!record.queue_code) return;
+    const dates = getEffectivePickupDates(record);
+    const remaining = dates.filter((_, i) => i !== indexToRemove);
+    return patchApplicantRow(
+      record.queue_code,
+      { riwayat_ambil: formatPickupDates(remaining) },
+      'Gagal menghapus riwayat pengambilan.'
+    );
   };
 
   const handleDelete = async (record: ApplicantRecord) => {
@@ -398,6 +412,22 @@ export function WaitingListPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-[#F8F8FA] px-2.5 py-1.5 text-[11px] font-bold text-zinc-700">
+              <span>Bulan:</span>
+              <input
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value || getCurrentJakartaMonth())}
+                className="bg-transparent font-mono text-[11px] font-bold text-[#141416] focus:outline-none"
+              />
+            </label>
+            <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 px-2.5 py-1.5 text-[11px] font-extrabold text-emerald-800 ring-1 ring-emerald-200">
+              Diambil: <span className="tabular-nums">{stats.monthlyPickupsTotal}x</span> (
+              {stats.monthlyPickupCitizens} warga)
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={onGoInput}
@@ -492,6 +522,7 @@ export function WaitingListPanel({
         <div className="space-y-3">
           {filtered.map((item, idx) => {
             const isBusy = busyCode === item.queue_code;
+            const monthPickups = countPickupsInMonth(item, selectedMonth);
             return (
               <article
                 key={`${item.queue_code || 'row'}-${item.nik}-${idx}`}
@@ -531,6 +562,15 @@ export function WaitingListPanel({
                           </span>
                         );
                       })()}
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ring-1 ${
+                          monthPickups > 0
+                            ? 'bg-sky-50 text-sky-800 ring-sky-200'
+                            : 'bg-zinc-100 text-zinc-500 ring-zinc-200'
+                        }`}
+                      >
+                        Ambil: {monthPickups}x/bln
+                      </span>
                     </div>
 
                     <h3 className="mt-1.5 break-words text-base font-extrabold leading-snug text-[#141416]">
@@ -615,7 +655,17 @@ export function WaitingListPanel({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center">
+                  <div className="grid grid-cols-4 gap-1.5 sm:flex sm:items-center">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => item.queue_code && handleAddPickupToday(item.queue_code)}
+                      title="Catat +1 pengambilan hari ini"
+                      className="inline-flex min-h-[42px] items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-extrabold text-emerald-800 transition hover:bg-emerald-100 active:scale-[0.97] disabled:opacity-40"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>1 Ambil</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setDetailRecord(item)}
@@ -731,6 +781,67 @@ export function WaitingListPanel({
               />
               <DetailLine label="Catatan" value={detailRecord.catatan} />
             </div>
+
+            {(() => {
+              const allDates = getEffectivePickupDates(detailRecord);
+              const monthCount = countPickupsInMonth(detailRecord, selectedMonth);
+              return (
+                <div className="mt-4 rounded-2xl border border-black/[0.05] bg-white p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-extrabold text-[#141416]">
+                        Riwayat Pengambilan ({selectedMonth})
+                      </h4>
+                      <p className="text-[11px] text-zinc-500">
+                        Bulan dipilih: <strong className="text-[#141416]">{monthCount}x</strong> •
+                        Total tercatat: <strong className="text-[#141416]">{allDates.length}x</strong>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busyCode === detailRecord.queue_code}
+                      onClick={() =>
+                        detailRecord.queue_code && handleAddPickupToday(detailRecord.queue_code)
+                      }
+                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-extrabold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>+1 Ambil Hari Ini</span>
+                    </button>
+                  </div>
+
+                  {allDates.length === 0 ? (
+                    <p className="mt-2.5 text-xs text-zinc-400">
+                      Belum ada riwayat pengambilan tercatat.
+                    </p>
+                  ) : (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {allDates.map((d, i) => (
+                        <span
+                          key={`${d}-${i}`}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 font-mono text-[11px] font-bold ring-1 ${
+                            d.startsWith(selectedMonth)
+                              ? 'bg-sky-50 text-sky-800 ring-sky-200'
+                              : 'bg-zinc-100 text-zinc-600 ring-zinc-200'
+                          }`}
+                        >
+                          <span>{d}</span>
+                          <button
+                            type="button"
+                            disabled={busyCode === detailRecord.queue_code}
+                            onClick={() => handleRemovePickupDate(detailRecord, i)}
+                            title="Hapus tanggal ini"
+                            className="rounded-full p-0.5 hover:bg-black/10"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {(detailRecord.link_foto_ktp || detailRecord.link_foto_kk) && (
               <div className="mt-4">

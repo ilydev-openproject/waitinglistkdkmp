@@ -186,7 +186,8 @@ export async function updateStatusInSheet(
   queueCode: string,
   status?: QueueStatus,
   villageSlug?: string,
-  desil?: string
+  desil?: string,
+  pickupPatch?: { riwayat_ambil?: string; add_pickup_today?: boolean }
 ) {
   const village = await requireResolvedVillage(villageSlug);
   if (hasDirectOAuth(village)) {
@@ -196,6 +197,8 @@ export async function updateStatusInSheet(
       queueCode,
       status,
       desil,
+      riwayat_ambil: pickupPatch?.riwayat_ambil,
+      add_pickup_today: pickupPatch?.add_pickup_today,
     });
   }
   return callAppsScript<{
@@ -203,12 +206,15 @@ export async function updateStatusInSheet(
     queue_code: string;
     status_antrean: QueueStatus;
     desil?: string;
+    riwayat_ambil?: string;
     updated_at: string;
   }>(village, {
     action: 'update_status',
     queue_code: queueCode,
     ...(status ? { status_antrean: status } : {}),
     ...(desil !== undefined ? { desil } : {}),
+    ...(pickupPatch?.riwayat_ambil !== undefined ? { riwayat_ambil: pickupPatch.riwayat_ambil } : {}),
+    ...(pickupPatch?.add_pickup_today ? { add_pickup_today: true } : {}),
   });
 }
 

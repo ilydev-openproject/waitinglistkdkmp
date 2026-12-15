@@ -1,5 +1,11 @@
 import { normalizeDesil } from './desil';
 import { refreshGoogleAccessToken } from './googleOAuth';
+import {
+  formatPickupDates,
+  getCurrentJakartaDate,
+  getEffectivePickupDates,
+  parsePickupDates,
+} from './pickupHistory';
 import type { ApplicantRecord, DuplicateCheckResponse, KkMember, QueueStatus } from './types';
 import { digitsOnly } from './validators';
 
@@ -46,6 +52,7 @@ const WAITING_HEADERS = [
   'Preview Foto KTP',
   'Preview Foto KK',
   'Desil',
+  'Riwayat Ambil',
 ];
 
 const ANGGOTA_HEADERS = [
@@ -481,6 +488,7 @@ export async function listApplicantsDirect(params: {
       ocr_source: String(r['Sumber Baca'] || 'manual'),
       catatan: String(r['Catatan'] || ''),
       desil: normalizeDesil(r['Desil']),
+      riwayat_ambil: formatPickupDates(parsePickupDates(String(r['Riwayat Ambil'] || ''))),
       updated_at: String(r['Terakhir Update'] || ''),
       anggota_keluarga: membersByCode[qCode] || [],
     });
@@ -729,6 +737,10 @@ export async function saveApplicantDirect(params: {
   let existingRowNumber = -1;
   let existingLinkKtp = '';
   let existingLinkKk = '';
+  let existingRiwayat = '';
+  let existingStatus = '';
+  let existingUpdatedAt = '';
+  let existingRegisteredAt = '';
 
   const todayShort = formatJakartaShortDate();
   const codePrefix = `LPG-${todayShort}-`;
@@ -749,6 +761,10 @@ export async function saveApplicantDirect(params: {
       existingRowNumber = row._rowNumber;
       existingLinkKtp = String(row['Link Foto KTP'] || '');
       existingLinkKk = String(row['Link Foto KK'] || '');
+      existingRiwayat = String(row['Riwayat Ambil'] || '');
+      existingStatus = rowStatus;
+      existingUpdatedAt = String(row['Terakhir Update'] || '');
+      existingRegisteredAt = String(row['Waktu Input'] || '');
       continue;
     }
 
@@ -866,7 +882,20 @@ export async function saveApplicantDirect(params: {
   }
 
   const desilVal = normalizeDesil(a.desil);
-  if ((previewKtpFormula || previewKkFormula || desilVal) && writtenRowNumber > 0) {
+  const baseRiwayat = a.riwayat_ambil !== undefined
+    ? parsePickupDates(a.riwayat_ambil)
+    : getEffectivePickupDates({
+        riwayat_ambil: existingRiwayat,
+        status_antrean: existingStatus || a.status_antrean,
+        updated_at: existingUpdatedAt,
+        registered_at: existingRegisteredAt,
+      });
+  if (a.status_antrean === 'SUDAH AMBIL' && existingStatus !== 'SUDAH AMBIL' && baseRiwayat.length === 0) {
+    baseRiwayat.push(getCurrentJakartaDate());
+  }
+  const riwayatVal = formatPickupDates(baseRiwayat);
+
+  if ((previewKtpFormula || previewKkFormula || desilVal || riwayatVal || existingRowNumber > 0) && writtenRowNumber > 0) {
     const extraUpdates: Array<{ range: string; values: string[][] }> = [];
     if (previewKtpFormula || previewKkFormula) {
       extraUpdates.push({
@@ -874,25 +903,36 @@ export async function saveApplicantDirect(params: {
         values: [[previewKtpFormula, previewKkFormula]],
       });
     }
-    if (desilVal || existingRowNumber > 0) {
+    if (desilVal || riwayatVal || existingRowNumber > 0) {
       await ensureWaitingListMinColumns(accessToken, params.spreadsheetId);
+    }
+    if (desilVal || existingRowNumber > 0) {
       extraUpdates.push({ range: `${SHEET_WAITING_LIST}!AM1`, values: [['Desil']] });
       extraUpdates.push({
         range: `${SHEET_WAITING_LIST}!AM${writtenRowNumber}`,
         values: [[desilVal]],
       });
     }
-    await googleApiFetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${params.spreadsheetId}/values:batchUpdate`,
-      accessToken,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          valueInputOption: 'USER_ENTERED',
-          data: extraUpdates,
-        }),
-      }
-    );
+    if (riwayatVal || existingRowNumber > 0) {
+      extraUpdates.push({ range: `${SHEET_WAITING_LIST}!AN1`, values: [['Riwayat Ambil']] });
+      extraUpdates.push({
+        range: `${SHEET_WAITING_LIST}!AN${writtenRowNumber}`,
+        values: [[riwayatVal]],
+      });
+    }
+    if (extraUpdates.length > 0) {
+      await googleApiFetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${params.spreadsheetId}/values:batchUpdate`,
+        accessToken,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            valueInputOption: 'USER_ENTERED',
+            data: extraUpdates,
+          }),
+        }
+      );
+    }
   }
 
   const existingMemberRows = anggotaRows
@@ -962,6 +1002,8 @@ export async function updateStatusDirect(params: {
   queueCode: string;
   status?: QueueStatus;
   desil?: string;
+  riwayat_ambil?: string;
+  add_pickup_today?: boolean;
 }) {
   const accessToken = await refreshGoogleAccessToken(params.refreshToken);
   const { waitingRows } = await fetchBothSheetValues(accessToken, params.spreadsheetId);
@@ -970,22 +1012,55 @@ export async function updateStatusDirect(params: {
     throw new Error(`Kode antrean ${params.queueCode} tidak ditemukan di Spreadsheet.`);
   }
   const nowStr = formatJakartaTimestamp();
+  const prevStatus = String(match['Status Antrean'] || 'MENUNGGU') as QueueStatus;
+  const nextStatus = params.status || (params.add_pickup_today ? 'SUDAH AMBIL' : prevStatus);
+
   const data: Array<{ range: string; values: string[][] }> = [
     { range: `${SHEET_WAITING_LIST}!AJ${match._rowNumber}`, values: [[nowStr]] },
   ];
-  if (params.status) {
-    data.push({ range: `${SHEET_WAITING_LIST}!D${match._rowNumber}`, values: [[params.status]] });
+  if (params.status || params.add_pickup_today) {
+    data.push({ range: `${SHEET_WAITING_LIST}!D${match._rowNumber}`, values: [[nextStatus]] });
   }
   const hasDesilUpdate = params.desil !== undefined;
   const normalizedDesil = hasDesilUpdate ? normalizeDesil(params.desil) : undefined;
-  if (hasDesilUpdate) {
+
+  let nextRiwayat: string | undefined;
+  if (params.riwayat_ambil !== undefined) {
+    nextRiwayat = formatPickupDates(parsePickupDates(params.riwayat_ambil));
+  } else if (
+    params.add_pickup_today ||
+    (params.status === 'SUDAH AMBIL' && prevStatus !== 'SUDAH AMBIL')
+  ) {
+    const existingDates = getEffectivePickupDates({
+      riwayat_ambil: String(match['Riwayat Ambil'] || ''),
+      status_antrean: prevStatus,
+      updated_at: String(match['Terakhir Update'] || ''),
+      registered_at: String(match['Waktu Input'] || ''),
+    });
+    const today = getCurrentJakartaDate();
+    if (params.add_pickup_today || existingDates.length === 0) {
+      nextRiwayat = formatPickupDates([...existingDates, today]);
+    }
+  }
+
+  if (hasDesilUpdate || nextRiwayat !== undefined) {
     await ensureWaitingListMinColumns(accessToken, params.spreadsheetId);
+  }
+  if (hasDesilUpdate) {
     data.push({ range: `${SHEET_WAITING_LIST}!AM1`, values: [['Desil']] });
     data.push({
       range: `${SHEET_WAITING_LIST}!AM${match._rowNumber}`,
       values: [[normalizedDesil ?? '']],
     });
   }
+  if (nextRiwayat !== undefined) {
+    data.push({ range: `${SHEET_WAITING_LIST}!AN1`, values: [['Riwayat Ambil']] });
+    data.push({
+      range: `${SHEET_WAITING_LIST}!AN${match._rowNumber}`,
+      values: [[nextRiwayat]],
+    });
+  }
+
   await googleApiFetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${params.spreadsheetId}/values:batchUpdate`,
     accessToken,
@@ -1000,8 +1075,9 @@ export async function updateStatusDirect(params: {
   return {
     ok: true,
     queue_code: params.queueCode,
-    status_antrean: params.status || (String(match['Status Antrean'] || 'MENUNGGU') as QueueStatus),
+    status_antrean: nextStatus,
     ...(hasDesilUpdate ? { desil: normalizedDesil } : {}),
+    ...(nextRiwayat !== undefined ? { riwayat_ambil: nextRiwayat } : {}),
     updated_at: nowStr,
   };
 }

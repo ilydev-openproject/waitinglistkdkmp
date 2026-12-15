@@ -104,6 +104,7 @@ export interface ApplicantRecord extends KtpFields {
   ocr_source: string;
   catatan: string;
   desil?: string;
+  riwayat_ambil?: string;
   anggota_keluarga: KkMember[];
 }
 
