@@ -1038,9 +1038,7 @@ export async function updateStatusDirect(params: {
       registered_at: String(match['Waktu Input'] || ''),
     });
     const today = getCurrentJakartaDate();
-    if (params.add_pickup_today || existingDates.length === 0) {
-      nextRiwayat = formatPickupDates([...existingDates, today]);
-    }
+    nextRiwayat = formatPickupDates([...existingDates, today]);
   }
 
   if (hasDesilUpdate || nextRiwayat !== undefined) {

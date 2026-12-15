@@ -15,6 +15,7 @@ import {
   Phone,
   Plus,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Trash2,
   Users,
@@ -274,6 +275,16 @@ export function WaitingListPanel({
       { add_pickup_today: true, status_antrean: 'SUDAH AMBIL' },
       'Gagal mencatat pengambilan gas.'
     );
+
+  const handleRequeue = (record: ApplicantRecord) => {
+    if (!record.queue_code) return;
+    const preservedDates = formatPickupDates(getEffectivePickupDates(record));
+    return patchApplicantRow(
+      record.queue_code,
+      { status_antrean: 'MENUNGGU', riwayat_ambil: preservedDates },
+      'Gagal memasukkan kembali ke antrean.'
+    );
+  };
 
   const handleRemovePickupDate = (record: ApplicantRecord, indexToRemove: number) => {
     if (!record.queue_code) return;
@@ -569,7 +580,9 @@ export function WaitingListPanel({
                             : 'bg-zinc-100 text-zinc-500 ring-zinc-200'
                         }`}
                       >
-                        Ambil: {monthPickups}x/bln
+                        {monthPickups > 0
+                          ? `Sudah ambil ${monthPickups}x bln ini`
+                          : 'Belum ambil bln ini'}
                       </span>
                     </div>
 
@@ -655,17 +668,30 @@ export function WaitingListPanel({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-1.5 sm:flex sm:items-center">
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => item.queue_code && handleAddPickupToday(item.queue_code)}
-                      title="Catat +1 pengambilan hari ini"
-                      className="inline-flex min-h-[42px] items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-extrabold text-emerald-800 transition hover:bg-emerald-100 active:scale-[0.97] disabled:opacity-40"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>1 Ambil</span>
-                    </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {item.status_antrean === 'SUDAH AMBIL' ? (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleRequeue(item)}
+                        title="Reset status ke MENUNGGU tanpa menghapus hitungan pengambilan bulan ini"
+                        className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100 active:scale-[0.97] disabled:opacity-40 sm:flex-none"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>Masukkan ke Antrean</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => item.queue_code && handleAddPickupToday(item.queue_code)}
+                        title="Catat +1 pengambilan hari ini"
+                        className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-extrabold text-emerald-800 transition hover:bg-emerald-100 active:scale-[0.97] disabled:opacity-40 sm:flex-none"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>1 Ambil</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setDetailRecord(item)}
