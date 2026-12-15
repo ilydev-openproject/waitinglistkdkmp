@@ -25,10 +25,12 @@ import {
 } from 'lucide-react';
 import { DESIL_VALUES, getDesilMeta } from '@/lib/desil';
 import {
+  buildMonthlyKkPickupsMap,
   countPickupsInMonth,
   formatPickupDates,
   getCurrentJakartaMonth,
   getEffectivePickupDates,
+  getHouseholdPickupSummary,
 } from '@/lib/pickupHistory';
 import {
   DEFAULT_RECOMMENDATION_SETTINGS,
@@ -214,6 +216,11 @@ export function WaitingListPanel({
     };
   }, [items, selectedMonth]);
 
+  const kkPickupsMap = useMemo(
+    () => buildMonthlyKkPickupsMap(items, selectedMonth),
+    [items, selectedMonth]
+  );
+
   const filtered = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
     const base = items.filter((item) => {
@@ -238,7 +245,7 @@ export function WaitingListPanel({
       );
     });
     if (!recommendActive) return base;
-    return sortByRecommendation(base, recSettings, selectedMonth);
+    return sortByRecommendation(base, recSettings, selectedMonth, items);
   }, [items, globalSearch, statusFilter, recommendActive, recSettings, selectedMonth]);
 
   const patchApplicantRow = async (
@@ -605,7 +612,8 @@ export function WaitingListPanel({
         <div className="space-y-3">
           {filtered.map((item, idx) => {
             const isBusy = busyCode === item.queue_code;
-            const monthPickups = countPickupsInMonth(item, selectedMonth);
+            const hhSummary = getHouseholdPickupSummary(item, selectedMonth, kkPickupsMap);
+            const monthPickups = hhSummary.ownCount;
             const ageYears = recommendActive ? getCitizenAgeYears(item) : null;
             return (
               <article
@@ -663,6 +671,16 @@ export function WaitingListPanel({
                           ? `Sudah ambil ${monthPickups}x bln ini`
                           : 'Belum ambil bln ini'}
                       </span>
+                      {hhSummary.hasOtherKkPickups && (
+                        <span
+                          title={`Anggota 1 KK yang sudah ambil bulan ini: ${hhSummary.otherPickers
+                            .map((p) => `${p.nama_lengkap} (${p.count}x)`)
+                            .join(', ')}`}
+                          className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-900 ring-1 ring-amber-300"
+                        >
+                          1 KK sudah ambil {hhSummary.kkTotal}x bln ini
+                        </span>
+                      )}
                       {ageYears !== null && (
                         <span className="inline-flex items-center rounded-full bg-purple-50 px-2.5 py-0.5 text-[11px] font-bold text-purple-800 ring-1 ring-purple-200">
                           {ageYears} thn
@@ -894,7 +912,8 @@ export function WaitingListPanel({
 
             {(() => {
               const allDates = getEffectivePickupDates(detailRecord);
-              const monthCount = countPickupsInMonth(detailRecord, selectedMonth);
+              const hhSummary = getHouseholdPickupSummary(detailRecord, selectedMonth, kkPickupsMap);
+              const monthCount = hhSummary.ownCount;
               return (
                 <div className="mt-4 rounded-2xl border border-black/[0.05] bg-white p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -904,8 +923,18 @@ export function WaitingListPanel({
                       </h4>
                       <p className="text-[11px] text-zinc-500">
                         Bulan dipilih: <strong className="text-[#141416]">{monthCount}x</strong> •
+                        Total 1 KK bulan ini:{' '}
+                        <strong className="text-[#141416]">{hhSummary.kkTotal}x</strong> •
                         Total tercatat: <strong className="text-[#141416]">{allDates.length}x</strong>
                       </p>
+                      {hhSummary.hasOtherKkPickups && (
+                        <p className="mt-1 text-[11px] font-semibold text-amber-800">
+                          KTP lain dalam 1 KK yang sudah ambil bulan ini:{' '}
+                          {hhSummary.otherPickers
+                            .map((p) => `${p.nama_lengkap} (${p.count}x)`)
+                            .join(', ')}
+                        </p>
+                      )}
                     </div>
                     <button
                       type="button"

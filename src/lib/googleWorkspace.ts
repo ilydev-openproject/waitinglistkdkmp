@@ -1,8 +1,10 @@
 import { normalizeDesil } from './desil';
 import { refreshGoogleAccessToken } from './googleOAuth';
 import {
+  countPickupsInMonth,
   formatPickupDates,
   getCurrentJakartaDate,
+  getCurrentJakartaMonth,
   getEffectivePickupDates,
   parsePickupDates,
 } from './pickupHistory';
@@ -543,12 +545,23 @@ export async function checkDuplicateDirect(params: {
     }
 
     if (cleanKk && rowKk === cleanKk) {
+      const curMonth = getCurrentJakartaMonth();
+      const monthlyPickups = countPickupsInMonth(
+        {
+          riwayat_ambil: String(row['Riwayat Ambil'] || ''),
+          status_antrean: String(row['Status Antrean'] || ''),
+          updated_at: String(row['Terakhir Update'] || ''),
+          registered_at: String(row['Waktu Input'] || ''),
+        },
+        curMonth
+      );
       kkMatches.push({
         queue_code: code,
         nik: rowNik,
         nama_lengkap: String(row['Nama Lengkap'] || ''),
         status_antrean: String(row['Status Antrean'] || ''),
         input_by: String(row['Petugas Input'] || ''),
+        monthly_pickups: monthlyPickups,
       });
     }
   }

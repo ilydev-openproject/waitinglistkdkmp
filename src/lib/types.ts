@@ -116,6 +116,7 @@ export interface DuplicateMatch {
   status_antrean: string;
   input_by?: string;
   via_kk_member?: boolean;
+  monthly_pickups?: number;
 }
 
 export interface DuplicateCheckResponse {

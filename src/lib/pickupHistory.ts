@@ -1,4 +1,5 @@
-import type { QueueStatus } from './types';
+import type { ApplicantRecord, QueueStatus } from './types';
+import { digitsOnly } from './validators';
 
 function jakartaParts(date = new Date()): Record<string, string> {
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -67,4 +68,61 @@ export function countPickupsInMonth(
 ): number {
   if (!yearMonth) return 0;
   return getEffectivePickupDates(record).filter((d) => d.startsWith(yearMonth)).length;
+}
+
+export interface MonthlyKkPickupEntry {
+  totalPickups: number;
+  pickers: Array<{ queue_code: string; nama_lengkap: string; count: number }>;
+}
+
+/**
+ * Aggregate total monthly pickups per No. KK across all rows,
+ * so other KTPs sharing the same No. KK reflect prior pickups by family members.
+ */
+export function buildMonthlyKkPickupsMap(
+  items: ApplicantRecord[],
+  yearMonth: string
+): Map<string, MonthlyKkPickupEntry> {
+  const map = new Map<string, MonthlyKkPickupEntry>();
+  if (!yearMonth) return map;
+
+  for (const item of items) {
+    const kk = digitsOnly(item.no_kk);
+    if (!kk) continue;
+    const count = countPickupsInMonth(item, yearMonth);
+    let entry = map.get(kk);
+    if (!entry) {
+      entry = { totalPickups: 0, pickers: [] };
+      map.set(kk, entry);
+    }
+    if (count > 0) {
+      entry.totalPickups += count;
+      entry.pickers.push({
+        queue_code: String(item.queue_code || ''),
+        nama_lengkap: String(item.nama_lengkap || ''),
+        count,
+      });
+    }
+  }
+  return map;
+}
+
+export function getHouseholdPickupSummary(
+  record: ApplicantRecord,
+  yearMonth: string,
+  kkPickupsMap?: Map<string, MonthlyKkPickupEntry>
+) {
+  const ownCount = countPickupsInMonth(record, yearMonth);
+  const kk = digitsOnly(record.no_kk);
+  const entry = kk && kkPickupsMap ? kkPickupsMap.get(kk) : undefined;
+  const kkTotal = entry ? Math.max(entry.totalPickups, ownCount) : ownCount;
+  const otherPickers = entry
+    ? entry.pickers.filter((p) => p.queue_code !== String(record.queue_code || ''))
+    : [];
+  return {
+    ownCount,
+    kkTotal,
+    hasOtherKkPickups: otherPickers.length > 0,
+    otherPickers,
+  };
 }

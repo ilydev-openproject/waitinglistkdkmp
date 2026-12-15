@@ -1,5 +1,9 @@
 import { normalizeDesil } from './desil';
-import { countPickupsInMonth } from './pickupHistory';
+import {
+  buildMonthlyKkPickupsMap,
+  getHouseholdPickupSummary,
+  type MonthlyKkPickupEntry,
+} from './pickupHistory';
 import type { ApplicantRecord } from './types';
 import { digitsOnly } from './validators';
 
@@ -33,7 +37,7 @@ export const RECOMMENDATION_CRITERIA_META: Record<
   pickup: {
     id: 'pickup',
     title: 'Pengambilan Bulan Ini Paling Sedikit',
-    description: 'Warga 0x ambil bulan ini didahulukan dari yang sudah sering ambil',
+    description: 'Warga & No. KK yang paling sedikit ambil bulan ini didahulukan',
   },
   queue: {
     id: 'queue',
@@ -177,13 +181,18 @@ function compareByCriterion(
   a: ApplicantRecord,
   b: ApplicantRecord,
   criterion: RecommendationCriterionId,
-  selectedMonth: string
+  selectedMonth: string,
+  kkPickupsMap?: Map<string, MonthlyKkPickupEntry>
 ): number {
   switch (criterion) {
     case 'desil':
       return getDesilRank(a) - getDesilRank(b);
-    case 'pickup':
-      return countPickupsInMonth(a, selectedMonth) - countPickupsInMonth(b, selectedMonth);
+    case 'pickup': {
+      const sumA = getHouseholdPickupSummary(a, selectedMonth, kkPickupsMap);
+      const sumB = getHouseholdPickupSummary(b, selectedMonth, kkPickupsMap);
+      if (sumA.kkTotal !== sumB.kkTotal) return sumA.kkTotal - sumB.kkTotal;
+      return sumA.ownCount - sumB.ownCount;
+    }
     case 'age': {
       const ageA = getCitizenAgeYears(a);
       const ageB = getCitizenAgeYears(b);
@@ -205,9 +214,14 @@ function compareByCriterion(
 export function sortByRecommendation(
   items: ApplicantRecord[],
   settings: RecommendationSettings,
-  selectedMonth: string
+  selectedMonth: string,
+  allItemsForKkLookup?: ApplicantRecord[]
 ): ApplicantRecord[] {
   const activeCriteria = settings.criteria.filter((c) => c.enabled).map((c) => c.id);
+  const kkPickupsMap = buildMonthlyKkPickupsMap(
+    allItemsForKkLookup || items,
+    selectedMonth
+  );
   const filtered = settings.onlyActiveQueue
     ? items.filter(
         (item) => item.status_antrean !== 'SUDAH AMBIL' && item.status_antrean !== 'DITOLAK'
@@ -216,7 +230,7 @@ export function sortByRecommendation(
 
   filtered.sort((a, b) => {
     for (const criterion of activeCriteria) {
-      const cmp = compareByCriterion(a, b, criterion, selectedMonth);
+      const cmp = compareByCriterion(a, b, criterion, selectedMonth, kkPickupsMap);
       if (cmp !== 0) return cmp;
     }
     return String(a.queue_code || '').localeCompare(String(b.queue_code || ''));

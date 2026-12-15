@@ -1565,7 +1565,11 @@ export function ScanAndInputForm({
                         {dupResult!.kk_duplicates.map((item) => (
                           <li key={item.queue_code}>
                             <strong>{item.nama_lengkap}</strong> (NIK {item.nik}, {item.queue_code},{' '}
-                            {item.status_antrean})
+                            {item.status_antrean}
+                            {(item.monthly_pickups || 0) > 0
+                              ? ` • Sudah ambil ${item.monthly_pickups}x bln ini`
+                              : ''}
+                            )
                           </li>
                         ))}
                       </ul>
