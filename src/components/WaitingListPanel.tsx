@@ -17,6 +17,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Users,
   X,
@@ -29,11 +30,21 @@ import {
   getCurrentJakartaMonth,
   getEffectivePickupDates,
 } from '@/lib/pickupHistory';
+import {
+  DEFAULT_RECOMMENDATION_SETTINGS,
+  getCitizenAgeYears,
+  loadRecommendationSettings,
+  RECOMMENDATION_CRITERIA_META,
+  saveRecommendationSettings,
+  sortByRecommendation,
+  type RecommendationSettings,
+} from '@/lib/recommendation';
 import type { ApplicantRecord, HealthStatus, QueueStatus } from '@/lib/types';
 import { QUEUE_STATUSES } from '@/lib/validators';
 import { BoxSelect, type BoxSelectOption } from './BoxSelect';
 import { CekDesilWidget } from './CekDesilWidget';
 import { LoadingProgressPopup } from './LoadingProgressPopup';
+import { PriorityRecommendationModal } from './PriorityRecommendationModal';
 
 const STATUS_SELECT_OPTIONS: BoxSelectOption<QueueStatus>[] = [
   { value: 'MENUNGGU', label: 'MENUNGGU', dotClass: 'bg-amber-500' },
@@ -117,9 +128,18 @@ export function WaitingListPanel({
   const [error, setError] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedMonth, setSelectedMonth] = useState(() => getCurrentJakartaMonth());
+  const [recommendActive, setRecommendActive] = useState(false);
+  const [recSettings, setRecSettings] = useState<RecommendationSettings>(
+    DEFAULT_RECOMMENDATION_SETTINGS
+  );
+  const [showRecModal, setShowRecModal] = useState(false);
 
   const [busyCode, setBusyCode] = useState<string | null>(null);
   const [detailRecord, setDetailRecord] = useState<ApplicantRecord | null>(null);
+
+  useEffect(() => {
+    setRecSettings(loadRecommendationSettings());
+  }, []);
 
   useEffect(() => {
     try {
@@ -196,7 +216,7 @@ export function WaitingListPanel({
 
   const filtered = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
-    return items.filter((item) => {
+    const base = items.filter((item) => {
       if (statusFilter && item.status_antrean !== statusFilter) return false;
       if (!q) return true;
       const inMember = Array.isArray(item.anggota_keluarga)
@@ -217,7 +237,9 @@ export function WaitingListPanel({
         inMember
       );
     });
-  }, [items, globalSearch, statusFilter]);
+    if (!recommendActive) return base;
+    return sortByRecommendation(base, recSettings, selectedMonth);
+  }, [items, globalSearch, statusFilter, recommendActive, recSettings, selectedMonth]);
 
   const patchApplicantRow = async (
     queueCode: string,
@@ -470,39 +492,89 @@ export function WaitingListPanel({
           </div>
         </div>
 
-        {/* SWIPEABLE STATUS FILTER CHIPS */}
-        <div className="no-scrollbar flex gap-2 overflow-x-auto pt-0.5">
+        {/* SWIPEABLE STATUS FILTER CHIPS + PINNED REKOMENDASI BUTTON */}
+        <div className="flex items-center gap-2 pt-0.5">
+          <div className="no-scrollbar flex min-w-0 flex-1 gap-2 overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => setStatusFilter('')}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition active:scale-[0.97] ${
+                statusFilter === ''
+                  ? 'bg-[#141416] text-white'
+                  : 'bg-[#F5F5F7] text-zinc-600 hover:bg-zinc-200/70'
+              }`}
+            >
+              <span>Semua</span>
+              <span className="tabular-nums opacity-75">{stats.total}</span>
+            </button>
+            {QUEUE_STATUSES.map((s) => {
+              const active = statusFilter === s;
+              return (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setStatusFilter(active ? '' : s)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition active:scale-[0.97] ${
+                    active
+                      ? 'bg-[#CC2331] text-white'
+                      : 'bg-[#F5F5F7] text-zinc-600 hover:bg-zinc-200/70'
+                  }`}
+                >
+                  <span>{s}</span>
+                  <span className="tabular-nums opacity-75">{stats.counts[s] ?? 0}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <button
             type="button"
-            onClick={() => setStatusFilter('')}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition active:scale-[0.97] ${
-              statusFilter === ''
-                ? 'bg-[#141416] text-white'
-                : 'bg-[#F5F5F7] text-zinc-600 hover:bg-zinc-200/70'
+            onClick={() => setShowRecModal(true)}
+            title="Filter & urutkan prioritas warga secara otomatis"
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition active:scale-[0.97] ${
+              recommendActive
+                ? 'bg-[#CC2331] text-white shadow-xs ring-2 ring-[#CC2331]/20'
+                : 'border border-[#CC2331]/25 bg-[#FDF2F3] text-[#CC2331] hover:bg-red-100'
             }`}
           >
-            <span>Semua</span>
-            <span className="tabular-nums opacity-75">{stats.total}</span>
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Rekomendasi</span>
           </button>
-          {QUEUE_STATUSES.map((s) => {
-            const active = statusFilter === s;
-            return (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setStatusFilter(active ? '' : s)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition active:scale-[0.97] ${
-                  active
-                    ? 'bg-[#CC2331] text-white'
-                    : 'bg-[#F5F5F7] text-zinc-600 hover:bg-zinc-200/70'
-                }`}
-              >
-                <span>{s}</span>
-                <span className="tabular-nums opacity-75">{stats.counts[s] ?? 0}</span>
-              </button>
-            );
-          })}
         </div>
+
+        {recommendActive && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#CC2331]/20 bg-[#FDF2F3] px-3 py-2 text-[11px] text-[#141416]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-extrabold text-[#CC2331]">Urutan Prioritas:</span>
+              {recSettings.criteria
+                .filter((c) => c.enabled)
+                .map((c, i) => (
+                  <span
+                    key={c.id}
+                    className="rounded-lg bg-white px-2 py-0.5 font-bold text-[#141416] ring-1 ring-black/[0.06]"
+                  >
+                    {i + 1}. {RECOMMENDATION_CRITERIA_META[c.id].title.split(' (')[0]}
+                  </span>
+                ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowRecModal(true)}
+                className="font-extrabold text-[#CC2331] hover:underline"
+              >
+                Ubah Urutan
+              </button>
+              <button
+                type="button"
+                onClick={() => setRecommendActive(false)}
+                className="font-bold text-zinc-600 hover:underline"
+              >
+                Matikan
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {error && (
@@ -534,6 +606,7 @@ export function WaitingListPanel({
           {filtered.map((item, idx) => {
             const isBusy = busyCode === item.queue_code;
             const monthPickups = countPickupsInMonth(item, selectedMonth);
+            const ageYears = recommendActive ? getCitizenAgeYears(item) : null;
             return (
               <article
                 key={`${item.queue_code || 'row'}-${item.nik}-${idx}`}
@@ -552,6 +625,12 @@ export function WaitingListPanel({
 
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {recommendActive && (
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-[#CC2331] px-2 py-0.5 text-[11px] font-extrabold text-white">
+                          <Sparkles className="h-3 w-3" />
+                          #{idx + 1}
+                        </span>
+                      )}
                       <span className="rounded-lg bg-[#F5F5F7] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#141416]">
                         {item.queue_code}
                       </span>
@@ -584,6 +663,11 @@ export function WaitingListPanel({
                           ? `Sudah ambil ${monthPickups}x bln ini`
                           : 'Belum ambil bln ini'}
                       </span>
+                      {ageYears !== null && (
+                        <span className="inline-flex items-center rounded-full bg-purple-50 px-2.5 py-0.5 text-[11px] font-bold text-purple-800 ring-1 ring-purple-200">
+                          {ageYears} thn
+                        </span>
+                      )}
                     </div>
 
                     <h3 className="mt-1.5 break-words text-base font-extrabold leading-snug text-[#141416]">
@@ -929,6 +1013,19 @@ export function WaitingListPanel({
           </div>
         </div>
       )}
+
+      <PriorityRecommendationModal
+        open={showRecModal}
+        active={recommendActive}
+        initialSettings={recSettings}
+        onClose={() => setShowRecModal(false)}
+        onApply={(next) => {
+          setRecSettings(next);
+          saveRecommendationSettings(next);
+          setRecommendActive(true);
+        }}
+        onDisable={() => setRecommendActive(false)}
+      />
 
       <LoadingProgressPopup
         active={(loading && items.length === 0) || Boolean(busyCode)}
