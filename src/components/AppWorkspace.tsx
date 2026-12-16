@@ -5,12 +5,14 @@ import Link from 'next/link';
 import {
   Camera,
   ClipboardList,
+  Download,
   LayoutGrid,
   Lock,
   LogIn,
   Search,
   Settings,
   ShieldAlert,
+  Smartphone,
   X,
 } from 'lucide-react';
 import type { ApplicantRecord, HealthStatus, SessionUser } from '@/lib/types';
@@ -38,6 +40,28 @@ export function AppWorkspace({
   const [editingRecord, setEditingRecord] = useState<ApplicantRecord | null>(null);
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [oauthNotice, setOauthNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showApkPromo, setShowApkPromo] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const seen = window.localStorage.getItem('kopdes_apk_promo_seen_v2');
+      if (!seen) {
+        setShowApkPromo(true);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const dismissApkPromo = () => {
+    setShowApkPromo(false);
+    try {
+      window.localStorage.setItem('kopdes_apk_promo_seen_v2', '1');
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -329,6 +353,76 @@ export function AppWorkspace({
       <footer className="mt-8 border-t border-black/[0.05] bg-white/60 py-4 text-center text-[11px] text-zinc-400">
         <span className="font-semibold text-zinc-600">{health.kopdes_name}</span> • Waiting List Gas LPG
       </footer>
+
+      {showApkPromo && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl ring-1 ring-black/10">
+            <div className="bg-gradient-to-br from-[#D92636] to-[#9C1521] p-5 text-white">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/20">
+                    <Smartphone className="h-6 w-6 text-white" />
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-white/80">
+                      Aplikasi Android Resmi
+                    </p>
+                    <h2 className="text-base font-extrabold">Kopdes Merah Putih LPG</h2>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={dismissApkPromo}
+                  className="rounded-full bg-white/15 p-1.5 text-white hover:bg-white/25"
+                  aria-label="Tutup"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-4 p-5">
+              <p className="text-xs leading-relaxed text-zinc-600">
+                Gunakan aplikasi Android untuk pendataan dan pengambilan gas lebih cepat di{' '}
+                <strong className="text-[#141416]">{health.kopdes_name}</strong>:
+              </p>
+              <ul className="space-y-1.5 text-xs text-zinc-700">
+                <li className="flex items-center gap-2">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#CC2331]" />
+                  <span>Tap NFC e-KTP untuk konfirmasi ambil gas instan</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#CC2331]" />
+                  <span>Scan KTP &amp; KK offline cepat dengan Google ML Kit OCR</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#CC2331]" />
+                  <span>Auto-update langsung dari aplikasi saat versi baru rilis</span>
+                </li>
+              </ul>
+
+              <div className="flex flex-col gap-2 pt-1">
+                <a
+                  href="/downloads/kopdes-lpg.apk"
+                  download="kopdes-lpg.apk"
+                  onClick={dismissApkPromo}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#CC2331] px-4 py-3 text-xs font-extrabold text-white shadow-md transition hover:bg-[#b51c29]"
+                >
+                  <Download className="h-4 w-4" />
+                  <span>Download APK Android (v1.1.0)</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={dismissApkPromo}
+                  className="w-full rounded-2xl border border-zinc-200 px-4 py-2.5 text-xs font-bold text-zinc-600 hover:bg-zinc-50"
+                >
+                  Lanjut di Web Saja
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

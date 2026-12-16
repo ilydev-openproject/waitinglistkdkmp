@@ -149,8 +149,12 @@ class KopdesApiService {
     String? kabupaten,
     String? provinsi,
     bool? locked,
+    bool? authRequired,
+    String? allowedEmails,
     String? geminiModel,
     String? geminiApiKey,
+    String? gasWebappUrl,
+    String? gasSecretToken,
   }) async {
     final res = await http
         .patch(
@@ -162,9 +166,13 @@ class KopdesApiService {
             if (kabupaten != null) 'kabupaten': kabupaten,
             if (provinsi != null) 'provinsi': provinsi,
             if (locked != null) 'locked': locked,
+            if (authRequired != null) 'auth_required': authRequired,
+            if (allowedEmails != null) 'allowed_emails': allowedEmails,
             if (geminiModel != null) 'gemini_model': geminiModel,
             if (geminiApiKey != null && geminiApiKey.trim().isNotEmpty)
               'gemini_api_key': geminiApiKey.trim(),
+            if (gasWebappUrl != null) 'gas_webapp_url': gasWebappUrl,
+            if (gasSecretToken != null) 'gas_secret_token': gasSecretToken,
           }),
         )
         .timeout(const Duration(seconds: 20));
@@ -174,6 +182,17 @@ class KopdesApiService {
     }
     final health = body['health'];
     return health is Map<String, dynamic> ? VillageInfo.fromJson(health) : null;
+  }
+
+  Future<Map<String, dynamic>> provisionVillage(String desaSlug) async {
+    final res = await http
+        .post(_uri('/api/villages/$desaSlug/provision'))
+        .timeout(const Duration(seconds: 40));
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode < 200 || res.statusCode >= 300 || body['ok'] != true) {
+      throw Exception(body['error'] ?? 'Gagal membuat Spreadsheet & Folder Drive otomatis.');
+    }
+    return body;
   }
 
   Future<Map<String, dynamic>> scanWithAiServer({

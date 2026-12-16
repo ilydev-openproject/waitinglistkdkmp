@@ -1,0 +1,252 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+
+class AppUpdateInfo {
+  final String version;
+  final int buildNumber;
+  final String apkUrl;
+  final List<String> changelog;
+  final bool forceUpdate;
+
+  const AppUpdateInfo({
+    required this.version,
+    required this.buildNumber,
+    required this.apkUrl,
+    required this.changelog,
+    required this.forceUpdate,
+  });
+
+  factory AppUpdateInfo.fromJson(Map<String, dynamic> json) {
+    final logs = (json['changelog'] as List?) ?? const [];
+    return AppUpdateInfo(
+      version: (json['version'] ?? '1.0.0').toString(),
+      buildNumber: int.tryParse((json['build_number'] ?? '1').toString()) ?? 1,
+      apkUrl: (json['apk_url'] ?? '').toString(),
+      changelog: logs.map((e) => e.toString()).toList(),
+      forceUpdate: json['force_update'] == true,
+    );
+  }
+}
+
+class AppUpdaterService {
+  static const String currentVersion = '1.1.0';
+  static const int currentBuildNumber = 2;
+  static const MethodChannel _channel = MethodChannel('id.kopdes.merahputih/updater');
+
+  static Future<void> openExternalUrl(String url) async {
+    await _channel.invokeMethod('openUrl', {'url': url});
+  }
+
+  static Future<AppUpdateInfo?> checkForUpdate(String baseUrl) async {
+    final cleanBase = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
+    final res = await http
+        .get(Uri.parse('$cleanBase/api/app-update'))
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) return null;
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (body['ok'] != true) return null;
+    return AppUpdateInfo.fromJson(body);
+  }
+
+  static Future<void> downloadAndInstallApk(
+    String apkUrl,
+    void Function(double progress) onProgress,
+  ) async {
+    final client = HttpClient();
+    try {
+      final request = await client.getUrl(Uri.parse(apkUrl));
+      final response = await request.close();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('Gagal mengunduh APK (HTTP ${response.statusCode}).');
+      }
+
+      final totalBytes = response.contentLength;
+      final outFile = File('${Directory.systemTemp.path}/kopdes-lpg-update.apk');
+      if (await outFile.exists()) {
+        await outFile.delete();
+      }
+
+      final sink = outFile.openWrite();
+      var received = 0;
+      await for (final chunk in response) {
+        sink.add(chunk);
+        received += chunk.length;
+        if (totalBytes > 0) {
+          onProgress((received / totalBytes).clamp(0.0, 1.0));
+        }
+      }
+      await sink.flush();
+      await sink.close();
+
+      await _channel.invokeMethod('installApk', {'path': outFile.path});
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<void> checkAndPromptIfAvailable(
+    BuildContext context,
+    String baseUrl, {
+    bool notifyIfUpToDate = false,
+  }) async {
+    try {
+      final info = await checkForUpdate(baseUrl);
+      if (!context.mounted) return;
+
+      if (info == null || info.apkUrl.isEmpty) {
+        if (notifyIfUpToDate) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Gagal memeriksa versi terbaru.')),
+          );
+        }
+        return;
+      }
+
+      if (info.buildNumber <= currentBuildNumber) {
+        if (notifyIfUpToDate) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Aplikasi sudah versi terbaru (v$currentVersion).')),
+          );
+        }
+        return;
+      }
+
+      await showUpdateDialog(context, info);
+    } catch (e) {
+      if (notifyIfUpToDate && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal cek update: $e')),
+        );
+      }
+    }
+  }
+
+  static Future<void> showUpdateDialog(BuildContext context, AppUpdateInfo info) {
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: !info.forceUpdate,
+      builder: (ctx) {
+        var downloading = false;
+        var progress = 0.0;
+        var errorMsg = '';
+
+        return StatefulBuilder(
+          builder: (ctx, setDlgState) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFECEE),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.system_update_rounded, color: Color(0xFFCC2331)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Update Tersedia',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                      ),
+                      Text(
+                        'Versi ${info.version} (Build ${info.buildNumber})',
+                        style: const TextStyle(fontSize: 11, color: Color(0xFF6B6B75)),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (info.changelog.isNotEmpty) ...[
+                  const Text(
+                    'Pembaruan:',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 6),
+                  ...info.changelog.map(
+                    (c) => Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('• ', style: TextStyle(fontWeight: FontWeight.w800)),
+                          Expanded(child: Text(c, style: const TextStyle(fontSize: 12))),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                if (downloading) ...[
+                  const SizedBox(height: 12),
+                  LinearProgressIndicator(
+                    value: progress > 0 ? progress : null,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    progress > 0
+                        ? 'Mengunduh APK... ${(progress * 100).toStringAsFixed(0)}%'
+                        : 'Menghubungi server...',
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                  ),
+                ],
+                if (errorMsg.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(errorMsg, style: const TextStyle(fontSize: 12, color: Colors.red)),
+                ],
+              ],
+            ),
+            actions: [
+              if (!info.forceUpdate && !downloading)
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Nanti'),
+                ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFCC2331),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: downloading
+                    ? null
+                    : () async {
+                        setDlgState(() {
+                          downloading = true;
+                          progress = 0;
+                          errorMsg = '';
+                        });
+                        try {
+                          await downloadAndInstallApk(info.apkUrl, (p) {
+                            if (ctx.mounted) setDlgState(() => progress = p);
+                          });
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            setDlgState(() {
+                              downloading = false;
+                              errorMsg = e.toString().replaceFirst('Exception: ', '');
+                            });
+                          }
+                        }
+                      },
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: Text(downloading ? 'Mengunduh...' : 'Download & Update'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

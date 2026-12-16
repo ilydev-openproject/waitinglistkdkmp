@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/kopdes_models.dart';
 import '../services/api_service.dart';
+import '../services/app_updater_service.dart';
 
 class VillageConfigTab extends StatefulWidget {
   final VillageInfo village;
@@ -28,21 +29,27 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
   late VillageInfo _health;
   bool _loading = true;
   bool _saving = false;
+  bool _provisioning = false;
 
   late final TextEditingController _kopdesCtrl;
   late final TextEditingController _kecamatanCtrl;
   late final TextEditingController _kabupatenCtrl;
   late final TextEditingController _geminiModelCtrl;
   final TextEditingController _geminiKeyCtrl = TextEditingController();
+  final TextEditingController _gasUrlCtrl = TextEditingController();
+  final TextEditingController _gasTokenCtrl = TextEditingController();
+  final TextEditingController _allowedEmailsCtrl = TextEditingController();
   late final TextEditingController _petugasCtrl;
   late final TextEditingController _serverUrlCtrl;
   late bool _locked;
+  late bool _authRequired;
 
   @override
   void initState() {
     super.initState();
     _health = widget.village;
     _locked = widget.village.locked;
+    _authRequired = widget.village.authRequired;
     _kopdesCtrl = TextEditingController(text: widget.village.kopdesName);
     _kecamatanCtrl = TextEditingController(text: widget.village.kecamatan);
     _kabupatenCtrl = TextEditingController(text: widget.village.kabupaten);
@@ -63,6 +70,9 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
     _kabupatenCtrl.dispose();
     _geminiModelCtrl.dispose();
     _geminiKeyCtrl.dispose();
+    _gasUrlCtrl.dispose();
+    _gasTokenCtrl.dispose();
+    _allowedEmailsCtrl.dispose();
     _petugasCtrl.dispose();
     _serverUrlCtrl.dispose();
     super.dispose();
@@ -76,6 +86,7 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
       setState(() {
         _health = latest;
         _locked = latest.locked;
+        _authRequired = latest.authRequired;
         _kopdesCtrl.text = latest.kopdesName;
         _kecamatanCtrl.text = latest.kecamatan;
         _kabupatenCtrl.text = latest.kabupaten;
@@ -99,8 +110,15 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
         kecamatan: _kecamatanCtrl.text.trim(),
         kabupaten: _kabupatenCtrl.text.trim(),
         locked: _locked,
+        authRequired: _authRequired,
+        allowedEmails: _allowedEmailsCtrl.text.trim().isNotEmpty
+            ? _allowedEmailsCtrl.text.trim()
+            : null,
         geminiModel: _geminiModelCtrl.text.trim(),
         geminiApiKey: _geminiKeyCtrl.text.trim(),
+        gasWebappUrl: _gasUrlCtrl.text.trim().isNotEmpty ? _gasUrlCtrl.text.trim() : null,
+        gasSecretToken:
+            _gasTokenCtrl.text.trim().isNotEmpty ? _gasTokenCtrl.text.trim() : null,
       );
       if (!mounted) return;
       _geminiKeyCtrl.clear();
@@ -134,6 +152,39 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Pengaturan petugas & aplikasi HP disimpan.')),
     );
+  }
+
+  Future<void> _provisionWorkspace() async {
+    setState(() => _provisioning = true);
+    try {
+      await widget.apiService.provisionVillage(widget.village.slug);
+      await _loadHealth();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Spreadsheet & Folder Drive berhasil dibuat otomatis!')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => _provisioning = false);
+    }
+  }
+
+  Future<void> _openExternal(String label, String url) async {
+    if (url.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$label belum tersedia.')),
+      );
+      return;
+    }
+    try {
+      await AppUpdaterService.openExternalUrl(url);
+    } catch (_) {
+      _copyLink(label, url);
+    }
   }
 
   void _copyLink(String label, String url) {
@@ -217,34 +268,70 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
           ),
           const SizedBox(height: 14),
 
-          // Tautan Cepat Card
+          // Tautan & Setup Google Card
           _SectionCard(
-            title: 'Tautan Cepat (Salin ke Browser)',
+            title: 'Koneksi Google & Tautan Cepat',
             child: Column(
               children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFCC2331),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () => _openExternal(
+                          'Login Google OAuth',
+                          '${widget.apiService.baseUrl}/api/auth/google/start?desa=${widget.village.slug}&returnTo=/${widget.village.slug}',
+                        ),
+                        icon: const Icon(Icons.login_rounded, size: 17),
+                        label: const Text('Hubungkan Google', style: TextStyle(fontSize: 12)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _provisioning ? null : _provisionWorkspace,
+                        icon: _provisioning
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.add_to_drive_rounded, size: 17),
+                        label: Text(
+                          _provisioning ? 'Membuat...' : 'Buat Sheet & Drive',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
                 _CopyTile(
                   icon: Icons.table_view,
-                  title: 'Google Spreadsheet',
+                  title: 'Buka Google Spreadsheet',
                   subtitle: _health.spreadsheetUrl.isNotEmpty
                       ? _health.spreadsheetUrl
-                      : 'Hubungkan akun Google melalui portal web',
-                  onTap: () => _copyLink('Spreadsheet', _health.spreadsheetUrl),
+                      : 'Belum terhubung',
+                  onTap: () => _openExternal('Spreadsheet', _health.spreadsheetUrl),
                 ),
                 const Divider(height: 12),
                 _CopyTile(
                   icon: Icons.cloud_outlined,
-                  title: 'Folder Google Drive',
+                  title: 'Buka Folder Google Drive',
                   subtitle: _health.driveFolderUrl.isNotEmpty
                       ? _health.driveFolderUrl
                       : 'Folder Drive belum tersedia',
-                  onTap: () => _copyLink('Folder Drive', _health.driveFolderUrl),
+                  onTap: () => _openExternal('Folder Drive', _health.driveFolderUrl),
                 ),
                 const Divider(height: 12),
                 _CopyTile(
                   icon: Icons.public,
-                  title: 'Portal Web Desa',
+                  title: 'Buka Portal Web Desa',
                   subtitle: webUrl,
-                  onTap: () => _copyLink('Portal Web', webUrl),
+                  onTap: () => _openExternal('Portal Web', webUrl),
                 ),
               ],
             ),
@@ -295,7 +382,43 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
                     hintText: 'Kosongkan jika tidak diubah',
                   ),
                 ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _gasUrlCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'GAS Web App URL (Opsional)',
+                    hintText: 'https://script.google.com/macros/s/.../exec',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _gasTokenCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'GAS Secret Token (Opsional)',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _allowedEmailsCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Email Petugas Diizinkan (Opsional)',
+                    hintText: 'Pisahkan dengan koma',
+                  ),
+                ),
                 const SizedBox(height: 6),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _authRequired,
+                  onChanged: (v) => setState(() => _authRequired = v),
+                  title: const Text(
+                    'Wajib Login Google',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    'Batasi akses hanya untuk email terdaftar',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   value: _locked,
@@ -360,6 +483,21 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
                     onPressed: _saveLocalAppPrefs,
                     icon: const Icon(Icons.check_circle_outline, size: 18),
                     label: const Text('Simpan Pengaturan HP'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => AppUpdaterService.checkAndPromptIfAvailable(
+                      context,
+                      _serverUrlCtrl.text.trim(),
+                      notifyIfUpToDate: true,
+                    ),
+                    icon: const Icon(Icons.system_update_rounded, size: 18),
+                    label: const Text(
+                      'Cek Update Aplikasi (v${AppUpdaterService.currentVersion})',
+                    ),
                   ),
                 ),
               ],

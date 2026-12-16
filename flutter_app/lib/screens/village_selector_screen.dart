@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/kopdes_models.dart';
 import '../services/api_service.dart';
+import '../services/app_updater_service.dart';
 import 'village_workspace_screen.dart';
 
 class VillageSelectorScreen extends StatefulWidget {
@@ -43,6 +44,12 @@ class _VillageSelectorScreenState extends State<VillageSelectorScreen> {
     _serverUrlController.text =
         prefs.getString('kopdes_server_url') ?? KopdesApiService.defaultBaseUrl;
     await _loadVillages();
+    if (mounted) {
+      AppUpdaterService.checkAndPromptIfAvailable(
+        context,
+        _serverUrlController.text.trim(),
+      );
+    }
   }
 
   Future<void> _loadVillages() async {
