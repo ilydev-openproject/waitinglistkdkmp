@@ -32,8 +32,8 @@ class AppUpdateInfo {
 }
 
 class AppUpdaterService {
-  static const String currentVersion = '1.2.1';
-  static const int currentBuildNumber = 4;
+  static const String currentVersion = '1.2.2';
+  static const int currentBuildNumber = 5;
   static const MethodChannel _channel = MethodChannel('id.kopdes.merahputih/updater');
   static bool _promptShowing = false;
   static DateTime? _lastCheckedAt;
@@ -57,7 +57,16 @@ class AppUpdaterService {
     String apkUrl,
     void Function(double progress) onProgress,
   ) async {
-    final outFile = File('${Directory.systemTemp.path}/kopdes-lpg-update.apk');
+    String? cachePath;
+    try {
+      cachePath = await _channel.invokeMethod<String>('getCacheDir');
+    } catch (_) {
+      cachePath = null;
+    }
+    final dirPath = (cachePath != null && cachePath.isNotEmpty)
+        ? cachePath
+        : Directory.systemTemp.path;
+    final outFile = File('$dirPath/kopdes-lpg-update.apk');
     if (await outFile.exists()) {
       await outFile.delete();
     }

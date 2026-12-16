@@ -14,46 +14,58 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName).setMethodCallHandler { call, result ->
-            if (call.method == "installApk") {
-                val path = call.argument<String>("path")
-                if (path.isNullOrBlank()) {
-                    result.error("INVALID_PATH", "Path APK kosong", null)
-                    return@setMethodCallHandler
+            when (call.method) {
+                "getCacheDir" -> {
+                    result.success(cacheDir.absolutePath)
                 }
-                try {
-                    val file = File(path)
-                    val uri = FileProvider.getUriForFile(
-                        this,
-                        "$packageName.fileprovider",
-                        file
-                    )
-                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "application/vnd.android.package-archive")
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                "installApk" -> {
+                    val path = call.argument<String>("path")
+                    if (path.isNullOrBlank()) {
+                        result.error("INVALID_PATH", "Path APK kosong", null)
+                        return@setMethodCallHandler
                     }
-                    startActivity(intent)
-                    result.success(true)
-                } catch (e: Exception) {
-                    result.error("INSTALL_ERROR", e.message, null)
-                }
-            } else if (call.method == "openUrl") {
-                val url = call.argument<String>("url")
-                if (url.isNullOrBlank()) {
-                    result.error("INVALID_URL", "URL kosong", null)
-                    return@setMethodCallHandler
-                }
-                try {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    try {
+                        val srcFile = File(path)
+                        val targetFile = if (srcFile.parentFile?.absolutePath == cacheDir.absolutePath) {
+                            srcFile
+                        } else {
+                            File(cacheDir, "kopdes-lpg-update.apk").also { dest ->
+                                srcFile.copyTo(dest, overwrite = true)
+                            }
+                        }
+                        val uri = FileProvider.getUriForFile(
+                            this,
+                            "$packageName.fileprovider",
+                            targetFile
+                        )
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "application/vnd.android.package-archive")
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("INSTALL_ERROR", e.message, null)
                     }
-                    startActivity(intent)
-                    result.success(true)
-                } catch (e: Exception) {
-                    result.error("OPEN_URL_ERROR", e.message, null)
                 }
-            } else {
-                result.notImplemented()
+                "openUrl" -> {
+                    val url = call.argument<String>("url")
+                    if (url.isNullOrBlank()) {
+                        result.error("INVALID_URL", "URL kosong", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("OPEN_URL_ERROR", e.message, null)
+                    }
+                }
+                else -> result.notImplemented()
             }
         }
     }

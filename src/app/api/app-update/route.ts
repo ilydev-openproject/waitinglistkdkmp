@@ -3,8 +3,8 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 const APP_RELEASE_INFO = {
-  version: '1.2.1',
-  build_number: 4,
+  version: '1.2.2',
+  build_number: 5,
   apk_path: '/downloads/kopdes-lpg.apk',
   changelog: [
     'Perbaikan redirect otomatis setelah login Hubungkan Google (tanpa tampil JSON)',
