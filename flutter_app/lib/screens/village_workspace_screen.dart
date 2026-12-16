@@ -3,6 +3,7 @@ import '../models/kopdes_models.dart';
 import '../services/api_service.dart';
 import 'applicant_input_tab.dart';
 import 'queue_pickup_tab.dart';
+import 'village_config_tab.dart';
 
 class VillageWorkspaceScreen extends StatefulWidget {
   final VillageInfo village;
@@ -22,6 +23,8 @@ class VillageWorkspaceScreen extends StatefulWidget {
 
 class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
   int _tabIndex = 0;
+  late VillageInfo _village;
+  late String _petugasName;
   List<ApplicantRecord> _items = [];
   bool _loading = true;
   String _error = '';
@@ -29,6 +32,8 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
   @override
   void initState() {
     super.initState();
+    _village = widget.village;
+    _petugasName = widget.petugasName;
     _loadApplicants();
   }
 
@@ -38,7 +43,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
       _error = '';
     });
     try {
-      final list = await widget.apiService.fetchApplicants(widget.village.slug);
+      final list = await widget.apiService.fetchApplicants(_village.slug);
       if (!mounted) return;
       setState(() {
         _items = list;
@@ -56,30 +61,51 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF6F6F8),
       appBar: AppBar(
         backgroundColor: const Color(0xFF141416),
         foregroundColor: Colors.white,
+        titleSpacing: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              widget.village.kopdesName,
+              _village.kopdesName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
             ),
-            Text(
-              widget.petugasName.isNotEmpty
-                  ? 'Petugas: ${widget.petugasName}'
-                  : '/${widget.village.slug}',
-              style: const TextStyle(fontSize: 11, color: Colors.white70),
+            const SizedBox(height: 2),
+            Row(
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: _village.sheetConfigured
+                        ? const Color(0xFF34D399)
+                        : const Color(0xFFFBBF24),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    _petugasName.isNotEmpty
+                        ? 'Petugas: $_petugasName • /${_village.slug}'
+                        : '/${_village.slug} • ${_village.sheetConfigured ? 'Sheet Aktif' : 'Belum Terhubung'}',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: Colors.white70),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
         actions: [
           IconButton(
             onPressed: _loadApplicants,
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Muat ulang antrean',
+            icon: const Icon(Icons.refresh_rounded),
+            tooltip: 'Muat ulang',
           ),
         ],
       ),
@@ -87,7 +113,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
         index: _tabIndex,
         children: [
           QueuePickupTab(
-            village: widget.village,
+            village: _village,
             apiService: widget.apiService,
             items: _items,
             loading: _loading,
@@ -95,29 +121,53 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
             onRefresh: _loadApplicants,
           ),
           ApplicantInputTab(
-            village: widget.village,
-            petugasName: widget.petugasName,
+            village: _village,
+            petugasName: _petugasName,
             apiService: widget.apiService,
             onSaved: () async {
               await _loadApplicants();
               if (mounted) setState(() => _tabIndex = 0);
             },
           ),
+          VillageConfigTab(
+            village: _village,
+            petugasName: _petugasName,
+            apiService: widget.apiService,
+            onVillageUpdated: (updated) {
+              setState(() => _village = updated);
+            },
+            onPetugasUpdated: (name) {
+              setState(() => _petugasName = name);
+            },
+          ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tabIndex,
-        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.nfc),
-            label: 'Antrean & NFC',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_add_alt_1),
-            label: 'Input Warga',
-          ),
-        ],
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: Color(0xFFE7E7EE))),
+        ),
+        child: NavigationBar(
+          height: 66,
+          selectedIndex: _tabIndex,
+          onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.nfc_outlined),
+              selectedIcon: Icon(Icons.nfc),
+              label: 'Antrean & NFC',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.person_add_outlined),
+              selectedIcon: Icon(Icons.person_add),
+              label: 'Input Warga',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.tune_outlined),
+              selectedIcon: Icon(Icons.tune),
+              label: 'Konfigurasi',
+            ),
+          ],
+        ),
       ),
     );
   }

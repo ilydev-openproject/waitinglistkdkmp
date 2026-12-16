@@ -131,6 +131,51 @@ class KopdesApiService {
     }
   }
 
+  Future<VillageInfo> fetchVillageHealth(String desaSlug) async {
+    final res = await http
+        .get(_uri('/api/health', {'desa': desaSlug}))
+        .timeout(const Duration(seconds: 20));
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode != 200 || body['ok'] != true) {
+      throw Exception(body['error'] ?? 'Gagal memuat konfigurasi desa.');
+    }
+    return VillageInfo.fromJson(body);
+  }
+
+  Future<VillageInfo?> updateVillageConfig({
+    required String desaSlug,
+    String? kopdesName,
+    String? kecamatan,
+    String? kabupaten,
+    String? provinsi,
+    bool? locked,
+    String? geminiModel,
+    String? geminiApiKey,
+  }) async {
+    final res = await http
+        .patch(
+          _uri('/api/villages/$desaSlug'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            if (kopdesName != null) 'kopdes_name': kopdesName,
+            if (kecamatan != null) 'kecamatan': kecamatan,
+            if (kabupaten != null) 'kabupaten': kabupaten,
+            if (provinsi != null) 'provinsi': provinsi,
+            if (locked != null) 'locked': locked,
+            if (geminiModel != null) 'gemini_model': geminiModel,
+            if (geminiApiKey != null && geminiApiKey.trim().isNotEmpty)
+              'gemini_api_key': geminiApiKey.trim(),
+          }),
+        )
+        .timeout(const Duration(seconds: 20));
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode < 200 || res.statusCode >= 300 || body['ok'] != true) {
+      throw Exception(body['error'] ?? 'Gagal menyimpan konfigurasi desa.');
+    }
+    final health = body['health'];
+    return health is Map<String, dynamic> ? VillageInfo.fromJson(health) : null;
+  }
+
   Future<Map<String, dynamic>> scanWithAiServer({
     required String desaSlug,
     String? ktpBase64,

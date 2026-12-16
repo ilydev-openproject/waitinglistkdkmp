@@ -10,6 +10,11 @@ class VillageInfo {
   final bool maintenance;
   final bool locked;
   final bool authRequired;
+  final bool aiConfigured;
+  final String geminiModel;
+  final String spreadsheetUrl;
+  final String driveFolderUrl;
+  final String ownerEmail;
 
   const VillageInfo({
     required this.slug,
@@ -23,6 +28,11 @@ class VillageInfo {
     required this.maintenance,
     required this.locked,
     required this.authRequired,
+    this.aiConfigured = false,
+    this.geminiModel = '',
+    this.spreadsheetUrl = '',
+    this.driveFolderUrl = '',
+    this.ownerEmail = '',
   });
 
   factory VillageInfo.fromJson(Map<String, dynamic> json) {
@@ -39,6 +49,11 @@ class VillageInfo {
       maintenance: json['maintenance'] == true,
       locked: json['locked'] == true,
       authRequired: json['auth_required'] == true,
+      aiConfigured: json['ai_configured'] == true,
+      geminiModel: (json['gemini_model'] ?? '').toString(),
+      spreadsheetUrl: (json['spreadsheet_url'] ?? '').toString(),
+      driveFolderUrl: (json['drive_folder_url'] ?? '').toString(),
+      ownerEmail: (json['owner_email'] ?? '').toString(),
     );
   }
 }
