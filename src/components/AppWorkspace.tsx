@@ -148,7 +148,7 @@ export function AppWorkspace({
     );
   }
 
-  const systemReady = health.gemini_configured && health.sheet_configured;
+  const systemReady = health.sheet_configured;
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F5F5F7]">
@@ -227,7 +227,7 @@ export function AppWorkspace({
                 />
                 <span className="sm:hidden">{systemReady ? 'Siap' : 'Setup'}</span>
                 <span className="hidden sm:inline">
-                  {systemReady ? 'AI & Sheet Aktif' : 'Cek Setup'}
+                  {systemReady ? 'OCR & Sheet Aktif' : 'Cek Setup'}
                 </span>
               </button>
             </div>

@@ -36,7 +36,7 @@ export function HomePortal({ initialVillages, initialSession }: HomePortalProps)
     let ready = 0;
     let setup = 0;
     for (const v of villages) {
-      if (v.gemini_configured && v.sheet_configured && !v.locked) ready++;
+      if (v.sheet_configured && !v.locked) ready++;
       else setup++;
     }
     return { all: villages.length, ready, setup };
@@ -45,7 +45,7 @@ export function HomePortal({ initialVillages, initialSession }: HomePortalProps)
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return villages.filter((v) => {
-      const isReady = v.gemini_configured && v.sheet_configured && !v.locked;
+      const isReady = v.sheet_configured && !v.locked;
       if (tab === 'ready' && !isReady) return false;
       if (tab === 'setup' && isReady) return false;
       if (!q) return true;
@@ -197,7 +197,7 @@ export function HomePortal({ initialVillages, initialSession }: HomePortalProps)
         ) : (
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             {filtered.map((v) => {
-              const ready = v.gemini_configured && v.sheet_configured && !v.locked;
+              const ready = v.sheet_configured && !v.locked;
               return (
                 <Link
                   key={v.slug}
@@ -254,15 +254,9 @@ export function HomePortal({ initialVillages, initialSession }: HomePortalProps)
                     )}
 
                     <div className="mt-3 flex flex-wrap gap-1.5">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                          v.gemini_configured
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-zinc-100 text-zinc-500'
-                        }`}
-                      >
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
                         <Sparkles className="h-3 w-3" />
-                        Gemini AI: {v.gemini_configured ? 'Aktif' : 'Belum Diset'}
+                        Pure OCR: Aktif
                       </span>
                       <span
                         className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
