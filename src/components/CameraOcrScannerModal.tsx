@@ -8,6 +8,7 @@ import type { OcrExtractionResponse } from '@/lib/types';
 interface CameraOcrScannerModalProps {
   open: boolean;
   mode: 'ktp' | 'kk';
+  desaSlug: string;
   onClose: () => void;
   onCaptured: (result: { dataUrl: string; ocr: OcrExtractionResponse }) => void;
   onFallbackFileSelect: (file: File | undefined) => void;
@@ -252,6 +253,7 @@ function emptyFallbackOcr(message: string): OcrExtractionResponse {
 export function CameraOcrScannerModal({
   open,
   mode,
+  desaSlug,
   onClose,
   onCaptured,
   onFallbackFileSelect,
@@ -353,8 +355,34 @@ export function CameraOcrScannerModal({
 
       setFrozenPreviewUrl(dataUrl);
       setFrameState('processing');
-      setOcrProgressMsg('Menjalankan Pure OCR pada foto frame hijau...');
+      setOcrProgressMsg('Membaca dokumen dengan AI OCR...');
       stopCamera();
+
+      try {
+        const res = await fetch('/api/ocr', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            desa: desaSlug,
+            ktp_image: mode === 'ktp' ? dataUrl : undefined,
+            kk_image: mode === 'kk' ? dataUrl : undefined,
+          }),
+        });
+        const json = (await res.json().catch(() => null)) as
+          | (OcrExtractionResponse & { error?: string })
+          | null;
+
+        if (res.ok && json?.ok) {
+          if (!mountedRef.current) return;
+          onCaptured({ dataUrl, ocr: json });
+          return;
+        }
+      } catch {
+        // fallback to local Pure OCR below
+      }
+
+      if (!mountedRef.current) return;
+      setOcrProgressMsg('AI sibuk, beralih ke Pure OCR lokal...');
 
       try {
         const fullOcr = await runPureOcrOnInput(
@@ -378,7 +406,7 @@ export function CameraOcrScannerModal({
         });
       }
     },
-    [captureFrameCanvas, mode, onCaptured, stopCamera]
+    [captureFrameCanvas, desaSlug, mode, onCaptured, stopCamera]
   );
 
   useEffect(() => {
@@ -478,18 +506,6 @@ export function CameraOcrScannerModal({
       const { metrics, sample } = analyzeFrameQuality(canvas, prevSampleRef.current, mode);
       prevSampleRef.current = sample;
 
-      const nikConfirmed =
-        mode === 'ktp'
-          ? isValidIndonesianNik(bestOcrRef.current?.ktp.nik || '')
-          : isValidIndonesianNik(bestOcrRef.current?.kk.no_kk || '');
-
-      if (nikConfirmed && metrics.meanLum >= 42 && metrics.isSteady) {
-        stableCountRef.current = 4;
-        setStableProgress(4);
-        void finalizeCaptureWithOcr(canvas, false);
-        return;
-      }
-
       if (metrics.isSharpDocument && metrics.isSteady) {
         stableCountRef.current = Math.min(4, stableCountRef.current + 1);
         setStableProgress(stableCountRef.current);
@@ -501,7 +517,6 @@ export function CameraOcrScannerModal({
         setFrameState('aligning');
         setStatusHint(`Posisi pas! Menahan fokus (${stableCountRef.current}/4)...`);
       } else {
-        // Decay gradually rather than hard reset on a tiny micro-shake
         if (!metrics.isSharpDocument) {
           stableCountRef.current = 0;
         } else {
@@ -514,49 +529,6 @@ export function CameraOcrScannerModal({
     }, 260);
 
     return () => window.clearInterval(timer);
-  }, [open, cameraReady, mode, captureFrameCanvas, finalizeCaptureWithOcr]);
-
-  // Parallel lightweight Pure OCR probe while aligning (speeds up NIK/KK lock & updates live chips)
-  useEffect(() => {
-    if (!open || !cameraReady) return;
-
-    const ocrTimer = window.setInterval(async () => {
-      if (busyOcrProbeRef.current || captureTriggeredRef.current) return;
-      if (Date.now() < readyAtRef.current) return;
-
-      const canvas = captureFrameCanvas(1250);
-      if (!canvas) return;
-
-      busyOcrProbeRef.current = true;
-      try {
-        const ocr = await runPureOcrOnInput(
-          mode === 'ktp' ? canvas : null,
-          mode === 'kk' ? canvas : null,
-          undefined,
-          { fastMode: true }
-        );
-        if (captureTriggeredRef.current || !mountedRef.current) return;
-
-        const merged = mergeOcrBest(bestOcrRef.current, ocr);
-        bestOcrRef.current = merged;
-        setLiveOcr(merged);
-
-        const keyDetected =
-          mode === 'ktp'
-            ? isValidIndonesianNik(merged.ktp.nik)
-            : isValidIndonesianNik(merged.kk.no_kk);
-
-        if (keyDetected) {
-          void finalizeCaptureWithOcr(canvas, false);
-        }
-      } catch {
-        // ignore transient preview OCR errors
-      } finally {
-        busyOcrProbeRef.current = false;
-      }
-    }, 1100);
-
-    return () => window.clearInterval(ocrTimer);
   }, [open, cameraReady, mode, captureFrameCanvas, finalizeCaptureWithOcr]);
 
   const handleToggleTorch = async () => {

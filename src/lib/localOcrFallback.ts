@@ -111,7 +111,7 @@ async function getOcrRunner(): Promise<
 
 type PreprocessOptions = {
   threshold?: 'none' | 'adaptive';
-  roi?: 'full' | 'ktp-nik' | 'ktp-nik-wide' | 'kk-no';
+  roi?: 'full' | 'ktp-text' | 'ktp-nik' | 'ktp-nik-wide' | 'kk-no';
   targetWidth?: number;
 };
 
@@ -200,7 +200,13 @@ async function preprocessImageForOcr(
     let sw = srcW;
     let sh = srcH;
 
-    if (opts.roi === 'ktp-nik') {
+    if (opts.roi === 'ktp-text') {
+      // Crop left 72% of e-KTP so the right-side photo, signature & stamp never pollute Nama/Desa
+      sx = 0;
+      sy = 0;
+      sw = Math.round(srcW * 0.72);
+      sh = srcH;
+    } else if (opts.roi === 'ktp-nik') {
       sx = Math.round(srcW * 0.16);
       sy = Math.round(srcH * 0.13);
       sw = Math.round(srcW * 0.58);
@@ -284,6 +290,7 @@ function fixNumericOcrNoise(raw: string): string {
 
 export function isValidIndonesianNik(nik: string): boolean {
   if (!/^\d{16}$/.test(nik)) return false;
+  if (nik.endsWith('0000')) return false;
   const prov = parseInt(nik.slice(0, 2), 10);
   if (prov < 11 || prov > 94) return false;
   let dd = parseInt(nik.slice(6, 8), 10);
@@ -795,14 +802,14 @@ export async function runPureOcrOnInput(
     onProgress?.('Membaca teks KTP dengan Pure OCR...');
     const grayKtp = await preprocessImageForOcr(ktpInput, {
       threshold: 'none',
-      roi: 'full',
+      roi: 'ktp-text',
       targetWidth: fastMode ? 1200 : 1750,
     });
     const fullText = await runOcr(grayKtp, { psm: '6' });
     ktp = parseIndonesianKtpText(fullText);
 
-    // If full card didn't yield a valid NIK, run digit-whitelisted adaptive threshold on NIK band
-    if (!isValidIndonesianNik(ktp.nik)) {
+    // Always verify NIK with dedicated digit-whitelisted adaptive pass (unless fast preview already got valid NIK)
+    if (!fastMode || !isValidIndonesianNik(ktp.nik)) {
       onProgress?.('Memperjelas angka NIK KTP...');
       const nikBand = await preprocessImageForOcr(ktpInput, {
         threshold: 'adaptive',
@@ -826,7 +833,7 @@ export async function runPureOcrOnInput(
         }
       }
 
-      if (chosenNik && (isValidIndonesianNik(chosenNik) || !ktp.nik)) {
+      if (chosenNik && (isValidIndonesianNik(chosenNik) || !isValidIndonesianNik(ktp.nik))) {
         ktp.nik = chosenNik;
         const derived = deriveFromNik(ktp.nik);
         if (!ktp.tanggal_lahir && derived.tanggal_lahir) ktp.tanggal_lahir = derived.tanggal_lahir;
@@ -834,7 +841,7 @@ export async function runPureOcrOnInput(
       }
     }
 
-    // If key fields are still sparse on full capture, run adaptive binary full-card pass and merge
+    // If key fields are still sparse on full capture, run adaptive binary left-card pass and merge
     if (
       !fastMode &&
       (!ktp.nama_lengkap || !ktp.alamat || !ktp.desa_kelurahan || !isValidIndonesianNik(ktp.nik))
@@ -842,7 +849,7 @@ export async function runPureOcrOnInput(
       onProgress?.('Menajamkan pembacaan detail KTP...');
       const binKtp = await preprocessImageForOcr(ktpInput, {
         threshold: 'adaptive',
-        roi: 'full',
+        roi: 'ktp-text',
         targetWidth: 1850,
       });
       const binText = await runOcr(binKtp, { psm: '6' });

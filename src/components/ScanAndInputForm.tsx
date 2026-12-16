@@ -355,7 +355,85 @@ export function ScanAndInputForm({
       kind === 'ktp' ? ktpScanReqId.current === reqId : kkScanReqId.current === reqId;
 
     setStatus('scanning');
-    setNote('Membaca Pure OCR...');
+    setNote('Membaca dokumen dengan AI OCR...');
+
+    try {
+      const res = await fetch('/api/ocr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          desa: desaSlug,
+          ktp_image: kind === 'ktp' ? dataUrl : undefined,
+          kk_image: kind === 'kk' ? dataUrl : undefined,
+        }),
+      });
+      const json = (await res.json().catch(() => null)) as
+        | (OcrExtractionResponse & { error?: string })
+        | null;
+
+      if (!isCurrent()) return;
+      if (res.ok && json?.ok) {
+        mergeExtraction(kind, json);
+        setStatus('done');
+        if (kind === 'ktp') {
+          setNote(
+            json.ktp.nik
+              ? `Terbaca AI • ${json.ktp.nama_lengkap || json.ktp.nik}`
+              : 'Terbaca AI (cek NIK)'
+          );
+        } else {
+          const count = json.anggota_keluarga?.length || 0;
+          setNote(count > 0 ? `Terbaca AI • ${count} anggota` : 'Terbaca AI');
+        }
+        return;
+      }
+    } catch {
+      // fallback to local Pure OCR below
+    }
+
+    if (!isCurrent()) return;
+    setNote('AI sibuk, membaca dengan Pure OCR lokal...');
+
+    try {
+      const result: OcrExtractionResponse = await runLocalOcrFallback(
+        kind === 'ktp' ? dataUrl : null,
+        kind === 'kk' ? dataUrl : null,
+        (msg) => {
+          if (isCurrent()) setNote(msg);
+        }
+      );
+
+      if (!isCurrent()) return;
+      mergeExtraction(kind, result);
+      setStatus('done');
+      if (kind === 'ktp') {
+        setNote(
+          result.ktp.nik
+            ? `Terbaca OCR • ${result.ktp.nama_lengkap || result.ktp.nik}`
+            : 'Terbaca OCR (cek NIK)'
+        );
+      } else {
+        const count = result.anggota_keluarga?.length || 0;
+        setNote(count > 0 ? `Terbaca OCR • ${count} anggota` : 'Terbaca OCR');
+      }
+    } catch (err) {
+      if (!isCurrent()) return;
+      const rawMsg = err instanceof Error ? err.message : String(err ?? '');
+      setStatus('error');
+      setNote(rawMsg || 'Gagal membaca foto dokumen.');
+    }
+  };
+
+  const runLocalFallbackForSlot = async (kind: 'ktp' | 'kk', dataUrl: string) => {
+    const reqId =
+      kind === 'ktp' ? ++ktpScanReqId.current : ++kkScanReqId.current;
+    const setStatus = kind === 'ktp' ? setKtpScanStatus : setKkScanStatus;
+    const setNote = kind === 'ktp' ? setKtpScanNote : setKkScanNote;
+    const isCurrent = () =>
+      kind === 'ktp' ? ktpScanReqId.current === reqId : kkScanReqId.current === reqId;
+
+    setStatus('scanning');
+    setNote('Membaca Pure OCR lokal...');
 
     try {
       const result: OcrExtractionResponse = await runLocalOcrFallback(
@@ -386,9 +464,6 @@ export function ScanAndInputForm({
       setNote(rawMsg || 'Gagal membaca foto dengan Pure OCR.');
     }
   };
-
-  const runLocalFallbackForSlot = (kind: 'ktp' | 'kk', dataUrl: string) =>
-    runAutoScanForSlot(kind, dataUrl);
 
   const handleSelectImage = async (kind: 'ktp' | 'kk', file: File | undefined) => {
     if (!file) return;
@@ -1852,6 +1927,7 @@ export function ScanAndInputForm({
       <CameraOcrScannerModal
         open={Boolean(cameraModalKind)}
         mode={cameraModalKind || 'ktp'}
+        desaSlug={desaSlug}
         onClose={() => setCameraModalKind(null)}
         onCaptured={({ dataUrl, ocr }) => {
           if (cameraModalKind) {
