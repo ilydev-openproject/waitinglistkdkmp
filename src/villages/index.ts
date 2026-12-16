@@ -16,6 +16,7 @@ import { KEDUMULYO_VILLAGE } from './kedumulyo';
 import { KEDUNGWINONG_VILLAGE } from './kedungwinong';
 import { KUWAWUR_VILLAGE } from './kuwawur';
 import { PAKEM_VILLAGE, type VillageConfig, type VillageEnvKeys } from './pakem';
+import { PRAWOTO_VILLAGE } from './prawoto';
 import { SUMBERSOKO_VILLAGE } from './sumbersoko';
 import { WEGIL_VILLAGE } from './wegil';
 
@@ -33,6 +34,7 @@ export const VILLAGES: VillageConfig[] = [
   KEDUNGWINONG_VILLAGE,
   WEGIL_VILLAGE,
   BALEADI_VILLAGE,
+  PRAWOTO_VILLAGE,
 ];
 
 export interface ResolvedVillageConfig {
