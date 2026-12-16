@@ -105,6 +105,7 @@ export interface ApplicantRecord extends KtpFields {
   catatan: string;
   desil?: string;
   riwayat_ambil?: string;
+  nfc_uid?: string;
   anggota_keluarga: KkMember[];
 }
 

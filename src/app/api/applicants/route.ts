@@ -209,6 +209,9 @@ export async function POST(req: Request) {
       ocr_source: cleanText(raw.ocr_source) || 'manual',
       catatan: cleanText(raw.catatan),
       desil: normalizeDesil(raw.desil),
+      ...(raw.nfc_uid !== undefined
+        ? { nfc_uid: upperText(raw.nfc_uid).replace(/[^A-Z0-9:-]/g, '') }
+        : {}),
       ...(raw.riwayat_ambil !== undefined
         ? { riwayat_ambil: formatPickupDates(parsePickupDates(String(raw.riwayat_ambil))) }
         : {}),

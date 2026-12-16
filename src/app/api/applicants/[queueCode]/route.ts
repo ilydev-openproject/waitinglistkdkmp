@@ -39,9 +39,13 @@ export async function PATCH(
     const hasDesil = body?.desil !== undefined;
     const desil = hasDesil ? normalizeDesil(body.desil) : undefined;
     const hasRiwayat = body?.riwayat_ambil !== undefined;
+    const hasNfcUid = body?.nfc_uid !== undefined;
+    const nfcUid = hasNfcUid
+      ? upperText(body.nfc_uid).replace(/[^A-Z0-9:-]/g, '')
+      : undefined;
     const addPickupToday = body?.add_pickup_today === true;
 
-    if (!hasStatus && !hasDesil && !hasRiwayat && !addPickupToday) {
+    if (!hasStatus && !hasDesil && !hasRiwayat && !addPickupToday && !hasNfcUid) {
       return NextResponse.json({ ok: false, error: 'Tidak ada data yang diperbarui.' }, { status: 422 });
     }
 
@@ -53,6 +57,7 @@ export async function PATCH(
       {
         ...(hasRiwayat ? { riwayat_ambil: String(body.riwayat_ambil || '') } : {}),
         ...(addPickupToday ? { add_pickup_today: true } : {}),
+        ...(hasNfcUid ? { nfc_uid: nfcUid } : {}),
       }
     );
     return NextResponse.json(result);

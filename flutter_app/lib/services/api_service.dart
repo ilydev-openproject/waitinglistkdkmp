@@ -1,0 +1,156 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import '../models/kopdes_models.dart';
+
+class KopdesApiService {
+  static const String defaultBaseUrl = 'https://waitinglistkdkmp-eight.vercel.app';
+  final String baseUrl;
+
+  const KopdesApiService({this.baseUrl = defaultBaseUrl});
+
+  Uri _uri(String path, [Map<String, String>? query]) {
+    final cleanBase = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
+    return Uri.parse('$cleanBase$path').replace(queryParameters: query);
+  }
+
+  Future<List<VillageInfo>> fetchVillages() async {
+    final res = await http
+        .get(_uri('/api/villages'))
+        .timeout(const Duration(seconds: 20));
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode != 200 || body['ok'] != true) {
+      throw Exception(body['error'] ?? 'Gagal memuat daftar desa.');
+    }
+    final list = (body['villages'] as List?) ?? const [];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(VillageInfo.fromJson)
+        .toList();
+  }
+
+  Future<List<ApplicantRecord>> fetchApplicants(String desaSlug) async {
+    final res = await http
+        .get(_uri('/api/applicants', {'desa': desaSlug}))
+        .timeout(const Duration(seconds: 30));
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode != 200 || body['ok'] != true) {
+      throw Exception(body['error'] ?? 'Gagal memuat data antrean.');
+    }
+    final items = (body['items'] as List?) ?? const [];
+    return items
+        .whereType<Map<String, dynamic>>()
+        .map(ApplicantRecord.fromJson)
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> checkDuplicate({
+    required String desaSlug,
+    String nik = '',
+    String noKk = '',
+  }) async {
+    final res = await http
+        .get(_uri('/api/applicants', {
+          'desa': desaSlug,
+          'mode': 'check_duplicate',
+          'nik': nik,
+          'no_kk': noKk,
+        }))
+        .timeout(const Duration(seconds: 15));
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> saveApplicant({
+    required String desaSlug,
+    required ApplicantRecord applicant,
+    String? ktpBase64,
+    String? kkBase64,
+    bool allowDuplicateKk = false,
+  }) async {
+    final res = await http
+        .post(
+          _uri('/api/applicants'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'desa': desaSlug,
+            'applicant': applicant.toJson(),
+            if (ktpBase64 != null && ktpBase64.isNotEmpty) 'ktp_base64': ktpBase64,
+            if (kkBase64 != null && kkBase64.isNotEmpty) 'kk_base64': kkBase64,
+            'allow_duplicate_kk': allowDuplicateKk,
+          }),
+        )
+        .timeout(const Duration(seconds: 45));
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode < 200 || res.statusCode >= 300 || body['ok'] != true) {
+      throw Exception(body['error'] ?? 'Gagal menyimpan data warga.');
+    }
+    return body;
+  }
+
+  Future<Map<String, dynamic>> updateApplicant({
+    required String desaSlug,
+    required String queueCode,
+    String? statusAntrean,
+    String? desil,
+    String? riwayatAmbil,
+    bool addPickupToday = false,
+    String? nfcUid,
+  }) async {
+    final encodedCode = Uri.encodeComponent(queueCode);
+    final res = await http
+        .patch(
+          _uri('/api/applicants/$encodedCode'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'desa': desaSlug,
+            if (statusAntrean != null) 'status_antrean': statusAntrean,
+            if (desil != null) 'desil': desil,
+            if (riwayatAmbil != null) 'riwayat_ambil': riwayatAmbil,
+            if (addPickupToday) 'add_pickup_today': true,
+            if (nfcUid != null) 'nfc_uid': nfcUid,
+          }),
+        )
+        .timeout(const Duration(seconds: 25));
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode < 200 || res.statusCode >= 300 || body['ok'] != true) {
+      throw Exception(body['error'] ?? 'Gagal memperbarui data antrean.');
+    }
+    return body;
+  }
+
+  Future<void> deleteApplicant({
+    required String desaSlug,
+    required String queueCode,
+  }) async {
+    final encodedCode = Uri.encodeComponent(queueCode);
+    final res = await http
+        .delete(_uri('/api/applicants/$encodedCode', {'desa': desaSlug}))
+        .timeout(const Duration(seconds: 20));
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode < 200 || res.statusCode >= 300 || body['ok'] != true) {
+      throw Exception(body['error'] ?? 'Gagal menghapus antrean.');
+    }
+  }
+
+  Future<Map<String, dynamic>> scanWithAiServer({
+    required String desaSlug,
+    String? ktpBase64,
+    String? kkBase64,
+  }) async {
+    final res = await http
+        .post(
+          _uri('/api/ocr'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'desa': desaSlug,
+            if (ktpBase64 != null && ktpBase64.isNotEmpty) 'ktp_image': ktpBase64,
+            if (kkBase64 != null && kkBase64.isNotEmpty) 'kk_image': kkBase64,
+          }),
+        )
+        .timeout(const Duration(seconds: 40));
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode < 200 || res.statusCode >= 300 || body['ok'] != true) {
+      throw Exception(body['error'] ?? 'AI OCR server gagal membaca dokumen.');
+    }
+    return body;
+  }
+}

@@ -55,6 +55,7 @@ const WAITING_HEADERS = [
   'Preview Foto KK',
   'Desil',
   'Riwayat Ambil',
+  'NFC UID',
 ];
 
 const ANGGOTA_HEADERS = [
@@ -491,6 +492,7 @@ export async function listApplicantsDirect(params: {
       catatan: String(r['Catatan'] || ''),
       desil: normalizeDesil(r['Desil']),
       riwayat_ambil: formatPickupDates(parsePickupDates(String(r['Riwayat Ambil'] || ''))),
+      nfc_uid: String(r['NFC UID'] || '').trim().toUpperCase(),
       updated_at: String(r['Terakhir Update'] || ''),
       anggota_keluarga: membersByCode[qCode] || [],
     });
@@ -751,6 +753,7 @@ export async function saveApplicantDirect(params: {
   let existingLinkKtp = '';
   let existingLinkKk = '';
   let existingRiwayat = '';
+  let existingNfcUid = '';
   let existingStatus = '';
   let existingUpdatedAt = '';
   let existingRegisteredAt = '';
@@ -775,6 +778,7 @@ export async function saveApplicantDirect(params: {
       existingLinkKtp = String(row['Link Foto KTP'] || '');
       existingLinkKk = String(row['Link Foto KK'] || '');
       existingRiwayat = String(row['Riwayat Ambil'] || '');
+      existingNfcUid = String(row['NFC UID'] || '').trim().toUpperCase();
       existingStatus = rowStatus;
       existingUpdatedAt = String(row['Terakhir Update'] || '');
       existingRegisteredAt = String(row['Waktu Input'] || '');
@@ -907,8 +911,12 @@ export async function saveApplicantDirect(params: {
     baseRiwayat.push(getCurrentJakartaDate());
   }
   const riwayatVal = formatPickupDates(baseRiwayat);
+  const nfcUidVal =
+    a.nfc_uid !== undefined
+      ? String(a.nfc_uid || '').trim().toUpperCase()
+      : existingNfcUid;
 
-  if ((previewKtpFormula || previewKkFormula || desilVal || riwayatVal || existingRowNumber > 0) && writtenRowNumber > 0) {
+  if ((previewKtpFormula || previewKkFormula || desilVal || riwayatVal || nfcUidVal || existingRowNumber > 0) && writtenRowNumber > 0) {
     const extraUpdates: Array<{ range: string; values: string[][] }> = [];
     if (previewKtpFormula || previewKkFormula) {
       extraUpdates.push({
@@ -916,7 +924,7 @@ export async function saveApplicantDirect(params: {
         values: [[previewKtpFormula, previewKkFormula]],
       });
     }
-    if (desilVal || riwayatVal || existingRowNumber > 0) {
+    if (desilVal || riwayatVal || nfcUidVal || existingRowNumber > 0) {
       await ensureWaitingListMinColumns(accessToken, params.spreadsheetId);
     }
     if (desilVal || existingRowNumber > 0) {
@@ -931,6 +939,13 @@ export async function saveApplicantDirect(params: {
       extraUpdates.push({
         range: `${SHEET_WAITING_LIST}!AN${writtenRowNumber}`,
         values: [[riwayatVal]],
+      });
+    }
+    if (nfcUidVal || existingRowNumber > 0) {
+      extraUpdates.push({ range: `${SHEET_WAITING_LIST}!AO1`, values: [['NFC UID']] });
+      extraUpdates.push({
+        range: `${SHEET_WAITING_LIST}!AO${writtenRowNumber}`,
+        values: [[nfcUidVal]],
       });
     }
     if (extraUpdates.length > 0) {
@@ -1017,6 +1032,7 @@ export async function updateStatusDirect(params: {
   desil?: string;
   riwayat_ambil?: string;
   add_pickup_today?: boolean;
+  nfc_uid?: string;
 }) {
   const accessToken = await refreshGoogleAccessToken(params.refreshToken);
   const { waitingRows } = await fetchBothSheetValues(accessToken, params.spreadsheetId);
@@ -1036,6 +1052,10 @@ export async function updateStatusDirect(params: {
   }
   const hasDesilUpdate = params.desil !== undefined;
   const normalizedDesil = hasDesilUpdate ? normalizeDesil(params.desil) : undefined;
+  const hasNfcUpdate = params.nfc_uid !== undefined;
+  const normalizedNfcUid = hasNfcUpdate
+    ? String(params.nfc_uid || '').trim().toUpperCase()
+    : undefined;
 
   let nextRiwayat: string | undefined;
   if (params.riwayat_ambil !== undefined) {
@@ -1054,7 +1074,7 @@ export async function updateStatusDirect(params: {
     nextRiwayat = formatPickupDates([...existingDates, today]);
   }
 
-  if (hasDesilUpdate || nextRiwayat !== undefined) {
+  if (hasDesilUpdate || nextRiwayat !== undefined || hasNfcUpdate) {
     await ensureWaitingListMinColumns(accessToken, params.spreadsheetId);
   }
   if (hasDesilUpdate) {
@@ -1069,6 +1089,13 @@ export async function updateStatusDirect(params: {
     data.push({
       range: `${SHEET_WAITING_LIST}!AN${match._rowNumber}`,
       values: [[nextRiwayat]],
+    });
+  }
+  if (hasNfcUpdate) {
+    data.push({ range: `${SHEET_WAITING_LIST}!AO1`, values: [['NFC UID']] });
+    data.push({
+      range: `${SHEET_WAITING_LIST}!AO${match._rowNumber}`,
+      values: [[normalizedNfcUid ?? '']],
     });
   }
 
@@ -1089,6 +1116,7 @@ export async function updateStatusDirect(params: {
     status_antrean: nextStatus,
     ...(hasDesilUpdate ? { desil: normalizedDesil } : {}),
     ...(nextRiwayat !== undefined ? { riwayat_ambil: nextRiwayat } : {}),
+    ...(hasNfcUpdate ? { nfc_uid: normalizedNfcUid } : {}),
     updated_at: nowStr,
   };
 }
