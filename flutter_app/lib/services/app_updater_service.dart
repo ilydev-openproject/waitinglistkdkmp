@@ -55,36 +55,85 @@ class AppUpdaterService {
     String apkUrl,
     void Function(double progress) onProgress,
   ) async {
-    final client = HttpClient();
-    try {
-      final request = await client.getUrl(Uri.parse(apkUrl));
-      final response = await request.close();
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw Exception('Gagal mengunduh APK (HTTP ${response.statusCode}).');
-      }
-
-      final totalBytes = response.contentLength;
-      final outFile = File('${Directory.systemTemp.path}/kopdes-lpg-update.apk');
-      if (await outFile.exists()) {
-        await outFile.delete();
-      }
-
-      final sink = outFile.openWrite();
-      var received = 0;
-      await for (final chunk in response) {
-        sink.add(chunk);
-        received += chunk.length;
-        if (totalBytes > 0) {
-          onProgress((received / totalBytes).clamp(0.0, 1.0));
-        }
-      }
-      await sink.flush();
-      await sink.close();
-
-      await _channel.invokeMethod('installApk', {'path': outFile.path});
-    } finally {
-      client.close(force: true);
+    final outFile = File('${Directory.systemTemp.path}/kopdes-lpg-update.apk');
+    if (await outFile.exists()) {
+      await outFile.delete();
     }
+
+    var received = 0;
+    var expectedTotal = -1;
+    const maxAttempts = 6;
+
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 20)
+        ..idleTimeout = const Duration(seconds: 45);
+      IOSink? sink;
+      try {
+        final request = await client.getUrl(Uri.parse(apkUrl));
+        if (received > 0) {
+          request.headers.set(HttpHeaders.rangeHeader, 'bytes=$received-');
+        }
+        final response = await request.close();
+
+        if (response.statusCode == 416 && expectedTotal > 0 && received >= expectedTotal) {
+          break;
+        }
+        if (response.statusCode != 200 && response.statusCode != 206) {
+          throw Exception('Gagal mengunduh APK (HTTP ${response.statusCode}).');
+        }
+
+        if (response.statusCode == 200) {
+          // Server ignored Range and sent full file from byte 0
+          if (received > 0 && await outFile.exists()) {
+            await outFile.delete();
+            received = 0;
+          }
+          if (response.contentLength > 0) {
+            expectedTotal = response.contentLength;
+          }
+          sink = outFile.openWrite(mode: FileMode.write);
+        } else {
+          // 206 Partial Content
+          if (expectedTotal <= 0 && response.contentLength > 0) {
+            expectedTotal = received + response.contentLength;
+          }
+          sink = outFile.openWrite(mode: FileMode.append);
+        }
+
+        await for (final chunk in response) {
+          sink.add(chunk);
+          received += chunk.length;
+          if (expectedTotal > 0) {
+            onProgress((received / expectedTotal).clamp(0.0, 1.0));
+          }
+        }
+        await sink.flush();
+        await sink.close();
+        sink = null;
+
+        if (expectedTotal <= 0 || received >= expectedTotal) {
+          break;
+        }
+      } catch (e) {
+        if (sink != null) {
+          await sink.flush();
+          await sink.close();
+        }
+        if (attempt >= maxAttempts) {
+          rethrow;
+        }
+        await Future<void>.delayed(Duration(milliseconds: 600 * attempt));
+      } finally {
+        client.close(force: true);
+      }
+    }
+
+    if (expectedTotal > 0 && received < expectedTotal) {
+      throw Exception('Unduhan belum lengkap ($received/$expectedTotal byte). Coba lagi.');
+    }
+
+    await _channel.invokeMethod('installApk', {'path': outFile.path});
   }
 
   static Future<void> checkAndPromptIfAvailable(
