@@ -32,8 +32,8 @@ class AppUpdateInfo {
 }
 
 class AppUpdaterService {
-  static const String currentVersion = '1.3.0';
-  static const int currentBuildNumber = 6;
+  static const String currentVersion = '1.4.0';
+  static const int currentBuildNumber = 7;
   static const MethodChannel _channel = MethodChannel('id.kopdes.merahputih/updater');
   static bool _promptShowing = false;
   static DateTime? _lastCheckedAt;

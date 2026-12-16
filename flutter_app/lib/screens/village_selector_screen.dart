@@ -203,62 +203,44 @@ class _VillageSelectorScreenState extends State<VillageSelectorScreen> {
             SliverToBoxAdapter(
               child: Container(
                 padding: EdgeInsets.fromLTRB(
-                  20,
-                  MediaQuery.of(context).padding.top + 16,
-                  20,
-                  24,
+                  18,
+                  MediaQuery.of(context).padding.top + 14,
+                  18,
+                  18,
                 ),
                 decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Color(0xFFD92636), Color(0xFF96121E)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.vertical(bottom: Radius.circular(30)),
+                  color: Colors.white,
+                  border: Border(bottom: BorderSide(color: Color(0xFFECEEF2))),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        Container(
-                          width: 48,
-                          height: 48,
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.14),
-                                blurRadius: 10,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Image.asset(
-                            'assets/images/logo-kdkmp.png',
-                            fit: BoxFit.contain,
-                          ),
+                        Image.asset(
+                          'assets/images/logo-kdkmp.png',
+                          width: 38,
+                          height: 38,
+                          fit: BoxFit.contain,
                         ),
                         const SizedBox(width: 12),
-                        Expanded(
+                        const Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 'Kopdes Merah Putih',
                                 style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 20,
+                                  color: Color(0xFF111827),
+                                  fontSize: 18,
                                   fontWeight: FontWeight.w900,
                                   letterSpacing: -0.3,
                                 ),
                               ),
                               Text(
-                                'Waiting List Gas LPG • Mobile App',
+                                'Waiting List Gas LPG',
                                 style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.85),
+                                  color: Color(0xFF6B7280),
                                   fontSize: 12,
                                   fontWeight: FontWeight.w500,
                                 ),
@@ -266,25 +248,26 @@ class _VillageSelectorScreenState extends State<VillageSelectorScreen> {
                             ],
                           ),
                         ),
-                        IconButton(
-                          onPressed: _openSettingsSheet,
-                          icon: const Icon(Icons.tune_rounded, color: Colors.white),
+                        _CircleIconButton(
+                          icon: Icons.tune_rounded,
+                          onTap: _openSettingsSheet,
                           tooltip: 'Pengaturan',
                         ),
-                        IconButton(
-                          onPressed: _loadVillages,
-                          icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                        const SizedBox(width: 8),
+                        _CircleIconButton(
+                          icon: Icons.refresh_rounded,
+                          onTap: _loadVillages,
                           tooltip: 'Refresh',
                         ),
                       ],
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 16),
                     TextField(
                       controller: _searchController,
                       onChanged: (v) => setState(() => _search = v),
                       decoration: InputDecoration(
                         hintText: 'Cari nama desa atau kecamatan...',
-                        prefixIcon: const Icon(Icons.search_rounded),
+                        prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF6B7280)),
                         suffixIcon: _search.isNotEmpty
                             ? IconButton(
                                 icon: const Icon(Icons.close),
@@ -294,13 +277,13 @@ class _VillageSelectorScreenState extends State<VillageSelectorScreen> {
                                 },
                               )
                             : null,
-                        fillColor: Colors.white,
+                        fillColor: const Color(0xFFF3F4F6),
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(14),
                           borderSide: BorderSide.none,
                         ),
                         enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(14),
                           borderSide: BorderSide.none,
                         ),
                       ),
@@ -403,6 +386,38 @@ class _VillageSelectorScreenState extends State<VillageSelectorScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CircleIconButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+  final String tooltip;
+
+  const _CircleIconButton({
+    required this.icon,
+    required this.onTap,
+    required this.tooltip,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: const BoxDecoration(
+            color: Color(0xFFF3F4F6),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, size: 19, color: const Color(0xFF111827)),
         ),
       ),
     );

@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/kopdes_models.dart';
 import '../services/api_service.dart';
-import '../services/mlkit_ocr_service.dart';
 
 class ApplicantInputTab extends StatefulWidget {
   final VillageInfo village;
@@ -26,7 +25,6 @@ class ApplicantInputTab extends StatefulWidget {
 
 class _ApplicantInputTabState extends State<ApplicantInputTab> {
   final ImagePicker _picker = ImagePicker();
-  final MlKitOcrService _mlKit = MlKitOcrService();
 
   final _nikCtrl = TextEditingController();
   final _namaCtrl = TextEditingController();
@@ -75,7 +73,6 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
 
   @override
   void dispose() {
-    _mlKit.dispose();
     _nikCtrl.dispose();
     _namaCtrl.dispose();
     _tempatLahirCtrl.dispose();
@@ -116,61 +113,13 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
       if (kind == 'ktp') {
         _ktpImagePath = file.path;
         _ktpBase64 = b64;
-        _scanningKtp = true;
       } else {
         _kkImagePath = file.path;
         _kkBase64 = b64;
-        _scanningKk = true;
       }
     });
 
-    try {
-      if (kind == 'ktp') {
-        final ktp = await _mlKit.scanKtp(file.path);
-        if (!mounted) return;
-        setState(() {
-          if (ktp.nik.isNotEmpty) _nikCtrl.text = ktp.nik;
-          if (ktp.namaLengkap.isNotEmpty) _namaCtrl.text = ktp.namaLengkap;
-          if (ktp.tempatLahir.isNotEmpty) _tempatLahirCtrl.text = ktp.tempatLahir;
-          if (ktp.tanggalLahir.isNotEmpty) _tanggalLahirCtrl.text = ktp.tanggalLahir;
-          if (ktp.jenisKelamin.isNotEmpty) _jenisKelamin = ktp.jenisKelamin;
-          if (ktp.alamat.isNotEmpty) _alamatCtrl.text = ktp.alamat;
-          if (ktp.rt.isNotEmpty) _rtCtrl.text = ktp.rt;
-          if (ktp.rw.isNotEmpty) _rwCtrl.text = ktp.rw;
-          if (ktp.desaKelurahan.isNotEmpty) _desaCtrl.text = ktp.desaKelurahan;
-          if (ktp.kecamatan.isNotEmpty) _kecamatanCtrl.text = ktp.kecamatan;
-          if (ktp.kabupatenKota.isNotEmpty) _kabupatenCtrl.text = ktp.kabupatenKota;
-          if (ktp.provinsi.isNotEmpty) _provinsiCtrl.text = ktp.provinsi;
-          _ocrSource = 'flutter-mlkit';
-        });
-        await _checkDuplicate();
-      } else {
-        final kk = await _mlKit.scanKk(file.path);
-        if (!mounted) return;
-        setState(() {
-          if (kk.noKk.isNotEmpty) _noKkCtrl.text = kk.noKk;
-          if (kk.namaKepalaKeluarga.isNotEmpty) _kepalaKkCtrl.text = kk.namaKepalaKeluarga;
-          if (kk.alamat.isNotEmpty && _alamatCtrl.text.isEmpty) _alamatCtrl.text = kk.alamat;
-          if (kk.anggota.isNotEmpty) _kkMembers = kk.anggota;
-        });
-        await _checkDuplicate();
-      }
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('ML Kit OCR gagal: $e')),
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          if (kind == 'ktp') {
-            _scanningKtp = false;
-          } else {
-            _scanningKk = false;
-          }
-        });
-      }
-    }
+    await _scanWithAiServer(kind);
   }
 
   Future<void> _scanWithAiServer(String kind) async {
@@ -375,7 +324,7 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
       children: [
         _PhotoCard(
           step: '1',
-          title: 'Foto e-KTP (ML Kit OCR Offline)',
+          title: 'Foto e-KTP (Scan AI Otomatis)',
           imagePath: _ktpImagePath,
           scanning: _scanningKtp,
           onCamera: () => _pickAndScan('ktp', ImageSource.camera),

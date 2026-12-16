@@ -64,20 +64,20 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: const Color(0xFF141416),
-        foregroundColor: Colors.white,
+        backgroundColor: Colors.white,
+        foregroundColor: const Color(0xFF111827),
         titleSpacing: 0,
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1, thickness: 1, color: Color(0xFFECEEF2)),
+        ),
         title: Row(
           children: [
-            Container(
-              width: 34,
-              height: 34,
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Image.asset('assets/images/logo-kdkmp.png', fit: BoxFit.contain),
+            Image.asset(
+              'assets/images/logo-kdkmp.png',
+              width: 30,
+              height: 30,
+              fit: BoxFit.contain,
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -88,9 +88,13 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                     _village.kopdesName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF111827),
+                    ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 1),
                   Row(
                     children: [
                       Container(
@@ -99,8 +103,8 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: _village.sheetConfigured
-                              ? const Color(0xFF34D399)
-                              : const Color(0xFFFBBF24),
+                              ? const Color(0xFF16A34A)
+                              : const Color(0xFFD97706),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -110,7 +114,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                               ? 'Petugas: $_petugasName • /${_village.slug}'
                               : '/${_village.slug} • ${_village.sheetConfigured ? 'Sheet Aktif' : 'Belum Terhubung'}',
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11, color: Colors.white70),
+                          style: const TextStyle(fontSize: 11, color: Color(0xFF6B7280)),
                         ),
                       ),
                     ],
@@ -123,7 +127,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
         actions: [
           IconButton(
             onPressed: _loadApplicants,
-            icon: const Icon(Icons.refresh_rounded),
+            icon: const Icon(Icons.refresh_rounded, color: Color(0xFF374151)),
             tooltip: 'Muat ulang',
           ),
         ],
