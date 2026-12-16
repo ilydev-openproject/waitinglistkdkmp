@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/kopdes_models.dart';
 import '../services/api_service.dart';
-import '../services/nfc_service.dart';
 
 class QueuePickupTab extends StatefulWidget {
   final VillageInfo village;
@@ -10,6 +9,7 @@ class QueuePickupTab extends StatefulWidget {
   final bool loading;
   final String error;
   final Future<void> Function() onRefresh;
+  final VoidCallback onGoInput;
 
   const QueuePickupTab({
     super.key,
@@ -19,6 +19,7 @@ class QueuePickupTab extends StatefulWidget {
     required this.loading,
     required this.error,
     required this.onRefresh,
+    required this.onGoInput,
   });
 
   @override
@@ -26,7 +27,6 @@ class QueuePickupTab extends StatefulWidget {
 }
 
 class _QueuePickupTabState extends State<QueuePickupTab> {
-  final KopdesNfcService _nfcService = KopdesNfcService();
   final TextEditingController _searchController = TextEditingController();
   String _statusFilter = 'SEMUA';
   String _searchQuery = '';
@@ -63,334 +63,9 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
     }).toList();
   }
 
-  Future<void> _startNfcPickupFlow() async {
-    final scanFuture = _nfcService.scanCardUid();
-
-    if (!mounted) return;
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Row(
-          children: [
-            Icon(Icons.nfc_rounded, color: Color(0xFFCC2331)),
-            SizedBox(width: 8),
-            Text(
-              'Tempelkan e-KTP Warga',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: const BoxDecoration(
-                color: Color(0xFFFFECEE),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.contactless_rounded, size: 54, color: Color(0xFFCC2331)),
-            ),
-            const SizedBox(height: 14),
-            const Text(
-              'Tempelkan kartu e-KTP di bagian belakang HP Android Anda...',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: Color(0xFF4B5563)),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              _nfcService.cancelScan();
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('Batal'),
-          ),
-        ],
-      ),
-    );
-
-    try {
-      final result = await scanFuture;
-      if (!mounted) return;
-      Navigator.of(context, rootNavigator: true).pop();
-      await _handleScannedNfcUid(result.uid);
-    } catch (e) {
-      if (!mounted) return;
-      Navigator.of(context, rootNavigator: true).maybePop();
-      final msg = e.toString().replaceFirst('Exception: ', '');
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-    }
-  }
-
-  Future<void> _handleScannedNfcUid(String uid) async {
-    final matched =
-        widget.items.where((x) => x.nfcUid.toUpperCase() == uid.toUpperCase()).toList();
-    if (matched.isNotEmpty) {
-      await _showConfirmPickupDialog(matched.first, uid);
-      return;
-    }
-
-    if (!mounted) return;
-    await _showLinkNfcDialog(uid);
-  }
-
-  Future<void> _showConfirmPickupDialog(ApplicantRecord applicant, String uid) async {
-    final sameKkOtherPickups = applicant.noKk.isNotEmpty
-        ? widget.items
-            .where((x) =>
-                x.noKk == applicant.noKk &&
-                x.queueCode != applicant.queueCode &&
-                x.monthlyPickups > 0)
-            .toList()
-        : <ApplicantRecord>[];
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Text(
-          'Konfirmasi Pengambilan Gas',
-          style: TextStyle(fontWeight: FontWeight.w800),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF6F7FA),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFE5E7EB)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    applicant.namaLengkap,
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
-                  ),
-                  const SizedBox(height: 6),
-                  Text('NIK: ${applicant.nik}', style: const TextStyle(fontSize: 12)),
-                  Text(
-                    'No. KK: ${applicant.noKk.isEmpty ? '-' : applicant.noKk}',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  Text(
-                    'Tabung: ${applicant.jenisTabung} (${applicant.jumlahTabung}x)',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  Text(
-                    'Ambil bulan ini: ${applicant.monthlyPickups}x',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                  if (applicant.desil.isNotEmpty)
-                    Text('Desil: ${applicant.desil}', style: const TextStyle(fontSize: 12)),
-                  Text('NFC UID: $uid', style: const TextStyle(fontSize: 11, color: Colors.black54)),
-                ],
-              ),
-            ),
-            if (sameKkOtherPickups.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.amber.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.amber.shade300),
-                ),
-                child: Text(
-                  'Perhatian: ${sameKkOtherPickups.length} anggota lain dalam 1 KK sudah mengambil bulan ini (${sameKkOtherPickups.map((e) => e.namaLengkap).join(', ')}).',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.amber.shade900,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF16794C),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.check_circle_rounded, size: 18),
-            label: const Text('Tandai Sudah Ambil'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true) {
-      await _updateStatus(applicant, 'SUDAH AMBIL', addPickupToday: true);
-    }
-  }
-
-  Future<void> _showLinkNfcDialog(String uid) async {
-    String query = '';
-    ApplicantRecord? selected;
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) {
-          final candidates = widget.items.where((x) {
-            if (query.trim().isEmpty) return true;
-            final q = query.trim().toLowerCase();
-            return x.namaLengkap.toLowerCase().contains(q) ||
-                x.nik.toLowerCase().contains(q) ||
-                x.queueCode.toLowerCase().contains(q);
-          }).take(25).toList();
-
-          return AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-            title: const Text(
-              'Kartu NFC Belum Tertaut',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-            ),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF3F4F6),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      'UID: $uid',
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    decoration: const InputDecoration(
-                      hintText: 'Cari nama / NIK warga...',
-                      prefixIcon: Icon(Icons.search),
-                    ),
-                    onChanged: (v) => setDlgState(() => query = v),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 220,
-                    child: ListView.builder(
-                      itemCount: candidates.length,
-                      itemBuilder: (_, idx) {
-                        final item = candidates[idx];
-                        final isSelected = selected?.queueCode == item.queueCode;
-                        return ListTile(
-                          dense: true,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          selected: isSelected,
-                          selectedTileColor: const Color(0xFFFFECEE),
-                          title: Text(
-                            item.namaLengkap,
-                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                          ),
-                          subtitle: Text(
-                            'NIK: ${item.nik} • ${item.queueCode}',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          onTap: () => setDlgState(() => selected = item),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Tutup'),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFCC2331),
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: selected == null
-                    ? null
-                    : () async {
-                        final target = selected!;
-                        Navigator.pop(ctx);
-                        await _linkNfcAndMaybePickup(target, uid);
-                      },
-                child: const Text('Tautkan & Ambil Gas'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _linkNfcAndMaybePickup(ApplicantRecord target, String uid) async {
-    setState(() => _busyAction = true);
-    try {
-      await widget.apiService.updateApplicant(
-        desaSlug: widget.village.slug,
-        queueCode: target.queueCode,
-        statusAntrean: 'SUDAH AMBIL',
-        addPickupToday: true,
-        nfcUid: uid,
-      );
-      await widget.onRefresh();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('NFC ditautkan ke ${target.namaLengkap} & ditandai SUDAH AMBIL.')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
-      );
-    } finally {
-      if (mounted) setState(() => _busyAction = false);
-    }
-  }
-
-  Future<void> _linkNfcOnly(ApplicantRecord target) async {
-    try {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Tempelkan e-KTP warga ke belakang HP...')),
-      );
-      final res = await _nfcService.scanCardUid();
-      setState(() => _busyAction = true);
-      await widget.apiService.updateApplicant(
-        desaSlug: widget.village.slug,
-        queueCode: target.queueCode,
-        nfcUid: res.uid,
-      );
-      await widget.onRefresh();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('NFC UID ${res.uid} disimpan untuk ${target.namaLengkap}.')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
-      );
-    } finally {
-      if (mounted) setState(() => _busyAction = false);
-    }
+  int _countForStatus(String st) {
+    if (st == 'SEMUA') return widget.items.length;
+    return widget.items.where((x) => x.statusAntrean == st).length;
   }
 
   Future<void> _updateStatus(
@@ -425,6 +100,7 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
         title: const Text('Hapus Data Warga?'),
         content: Text('Yakin menghapus ${item.namaLengkap} (${item.queueCode}) dari antrean?'),
         actions: [
@@ -466,7 +142,7 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (ctx) => Padding(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
@@ -477,7 +153,7 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
             children: [
               Center(
                 child: Container(
-                  width: 40,
+                  width: 42,
                   height: 4,
                   decoration: BoxDecoration(
                     color: Colors.grey.shade300,
@@ -504,7 +180,6 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
               _DetailLine('Tabung', '${item.jenisTabung} (${item.jumlahTabung}x)'),
               _DetailLine('Desil', item.desil.isEmpty ? '-' : 'Desil ${item.desil}'),
               _DetailLine('Ambil Bulan Ini', '${item.monthlyPickups}x'),
-              _DetailLine('NFC UID', item.nfcUid.isEmpty ? 'Belum ditautkan' : item.nfcUid),
               const SizedBox(height: 14),
               const Text('Ubah Status Cepat', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),
@@ -525,34 +200,20 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
                     .toList(),
               ),
               const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        _linkNfcOnly(item);
-                      },
-                      icon: const Icon(Icons.nfc_rounded, size: 18),
-                      label: Text(item.nfcUid.isEmpty ? 'Tautkan NFC' : 'Ubah NFC'),
-                    ),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.red.shade700,
+                    side: BorderSide(color: Colors.red.shade200),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.red.shade700,
-                        side: BorderSide(color: Colors.red.shade200),
-                      ),
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        _deleteApplicant(item);
-                      },
-                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                      label: const Text('Hapus'),
-                    ),
-                  ),
-                ],
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _deleteApplicant(item);
+                  },
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  label: const Text('Hapus Data Warga'),
+                ),
               ),
             ],
           ),
@@ -564,209 +225,178 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
   @override
   Widget build(BuildContext context) {
     final list = _filteredItems;
-    final waitingCount = widget.items.where((x) => x.statusAntrean == 'MENUNGGU').length;
-    final pickedCount = widget.items.where((x) => x.statusAntrean == 'SUDAH AMBIL').length;
+    final waitingCount = _countForStatus('MENUNGGU');
+    final verifiedCount = _countForStatus('TERVERIFIKASI');
+    final pickedCount = _countForStatus('SUDAH AMBIL');
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-          child: Column(
-            children: [
-              // Modern Gradient NFC Hero Banner
-              Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: _busyAction ? null : _startNfcPickupFlow,
-                  borderRadius: BorderRadius.circular(20),
-                  child: Ink(
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFD92636), Color(0xFFA61724)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: const Color(0xFFCC2331),
+        foregroundColor: Colors.white,
+        onPressed: widget.onGoInput,
+        icon: const Icon(Icons.person_add_alt_1_rounded),
+        label: const Text('Input Warga', style: TextStyle(fontWeight: FontWeight.w800)),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: Column(
+              children: [
+                // Rich 2x2 KPI Summary Grid
+                Row(
+                  children: [
+                    Expanded(
+                      child: _KpiCard(
+                        icon: Icons.groups_rounded,
+                        label: 'Total Antrean',
+                        value: '${widget.items.length}',
+                        accent: const Color(0xFF141416),
+                        bg: const Color(0xFFF3F4F6),
                       ),
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFFCC2331).withValues(alpha: 0.25),
-                          blurRadius: 14,
-                          offset: const Offset(0, 6),
-                        ),
-                      ],
                     ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: const Icon(Icons.nfc_rounded, color: Colors.white, size: 26),
-                        ),
-                        const SizedBox(width: 14),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Tap NFC e-KTP (Ambil Gas)',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              SizedBox(height: 2),
-                              Text(
-                                'Tempel kartu e-KTP warga untuk konfirmasi instan',
-                                style: TextStyle(color: Colors.white70, fontSize: 11),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white70, size: 16),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // Stats Strip
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatChip(
-                      label: 'Total',
-                      value: '${widget.items.length}',
-                      color: const Color(0xFF141416),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _StatChip(
-                      label: 'Menunggu',
-                      value: '$waitingCount',
-                      color: const Color(0xFFB45309),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _StatChip(
-                      label: 'Sudah Ambil',
-                      value: '$pickedCount',
-                      color: const Color(0xFF16794C),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-
-              // Search Field
-              TextField(
-                controller: _searchController,
-                onChanged: (v) => setState(() => _searchQuery = v),
-                decoration: InputDecoration(
-                  hintText: 'Cari nama, NIK, No. KK, dusun...',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  fillColor: Colors.white,
-                  suffixIcon: _searchQuery.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.close),
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _searchQuery = '');
-                          },
-                        )
-                      : null,
-                ),
-              ),
-              const SizedBox(height: 8),
-
-              // Filter Chips
-              SizedBox(
-                height: 36,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _statusFilters.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 6),
-                  itemBuilder: (_, idx) {
-                    final st = _statusFilters[idx];
-                    final selected = _statusFilter == st;
-                    return ChoiceChip(
-                      showCheckmark: false,
-                      label: Text(
-                        st,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: selected ? Colors.white : const Color(0xFF4B5563),
-                        ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _KpiCard(
+                        icon: Icons.hourglass_top_rounded,
+                        label: 'Menunggu',
+                        value: '$waitingCount',
+                        accent: const Color(0xFFB45309),
+                        bg: const Color(0xFFFFF4E5),
                       ),
-                      selected: selected,
-                      backgroundColor: Colors.white,
-                      selectedColor: const Color(0xFF141416),
-                      side: BorderSide(
-                        color: selected ? const Color(0xFF141416) : const Color(0xFFE0E2EA),
-                      ),
-                      onSelected: (_) => setState(() => _statusFilter = st),
-                    );
-                  },
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
-        ),
-        if (_busyAction) const LinearProgressIndicator(minHeight: 2),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: widget.onRefresh,
-            child: widget.loading && widget.items.isEmpty
-                ? const Center(child: CircularProgressIndicator())
-                : widget.error.isNotEmpty && widget.items.isEmpty
-                    ? ListView(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Text(widget.error, textAlign: TextAlign.center),
-                          ),
-                        ],
-                      )
-                    : list.isEmpty
-                        ? ListView(
-                            children: const [
-                              Padding(
-                                padding: EdgeInsets.all(36),
-                                child: Text(
-                                  'Tidak ada data antrean yang cocok.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: Color(0xFF6B6B75)),
-                                ),
-                              ),
-                            ],
-                          )
-                        : ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-                            itemCount: list.length,
-                            itemBuilder: (_, idx) {
-                              final item = list[idx];
-                              return _ApplicantQueueCard(
-                                item: item,
-                                busy: _busyAction,
-                                onTap: () => _openDetailSheet(item),
-                                onPickup: () =>
-                                    _updateStatus(item, 'SUDAH AMBIL', addPickupToday: true),
-                                onRequeue: () => _updateStatus(item, 'MENUNGGU'),
-                                onLinkNfc: () => _linkNfcOnly(item),
-                              );
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _KpiCard(
+                        icon: Icons.verified_rounded,
+                        label: 'Terverifikasi',
+                        value: '$verifiedCount',
+                        accent: const Color(0xFF1D4ED8),
+                        bg: const Color(0xFFEFF6FF),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _KpiCard(
+                        icon: Icons.check_circle_rounded,
+                        label: 'Sudah Ambil',
+                        value: '$pickedCount',
+                        accent: const Color(0xFF16794C),
+                        bg: const Color(0xFFEAFBF0),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                // Search Field
+                TextField(
+                  controller: _searchController,
+                  onChanged: (v) => setState(() => _searchQuery = v),
+                  decoration: InputDecoration(
+                    hintText: 'Cari nama, NIK, No. KK, dusun...',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    fillColor: Colors.white,
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
                             },
+                          )
+                        : null,
+                  ),
+                ),
+                const SizedBox(height: 8),
+
+                // Filter Chips with Live Counts
+                SizedBox(
+                  height: 36,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _statusFilters.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 6),
+                    itemBuilder: (_, idx) {
+                      final st = _statusFilters[idx];
+                      final count = _countForStatus(st);
+                      final selected = _statusFilter == st;
+                      return ChoiceChip(
+                        showCheckmark: false,
+                        label: Text(
+                          '$st ($count)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: selected ? Colors.white : const Color(0xFF4B5563),
                           ),
+                        ),
+                        selected: selected,
+                        backgroundColor: Colors.white,
+                        selectedColor: const Color(0xFF141416),
+                        side: BorderSide(
+                          color: selected ? const Color(0xFF141416) : const Color(0xFFE0E2EA),
+                        ),
+                        onSelected: (_) => setState(() => _statusFilter = st),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+          if (_busyAction) const LinearProgressIndicator(minHeight: 2),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: widget.onRefresh,
+              child: widget.loading && widget.items.isEmpty
+                  ? const Center(child: CircularProgressIndicator())
+                  : widget.error.isNotEmpty && widget.items.isEmpty
+                      ? ListView(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Text(widget.error, textAlign: TextAlign.center),
+                            ),
+                          ],
+                        )
+                      : list.isEmpty
+                          ? ListView(
+                              children: const [
+                                Padding(
+                                  padding: EdgeInsets.all(36),
+                                  child: Text(
+                                    'Tidak ada data antrean yang cocok.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: Color(0xFF6B6B75)),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : ListView.builder(
+                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 92),
+                              itemCount: list.length,
+                              itemBuilder: (_, idx) {
+                                final item = list[idx];
+                                return _ApplicantQueueCard(
+                                  item: item,
+                                  busy: _busyAction,
+                                  onTap: () => _openDetailSheet(item),
+                                  onPickup: () =>
+                                      _updateStatus(item, 'SUDAH AMBIL', addPickupToday: true),
+                                  onRequeue: () => _updateStatus(item, 'MENUNGGU'),
+                                );
+                              },
+                            ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -777,7 +407,6 @@ class _ApplicantQueueCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onPickup;
   final VoidCallback onRequeue;
-  final VoidCallback onLinkNfc;
 
   const _ApplicantQueueCard({
     required this.item,
@@ -785,13 +414,21 @@ class _ApplicantQueueCard extends StatelessWidget {
     required this.onTap,
     required this.onPickup,
     required this.onRequeue,
-    required this.onLinkNfc,
   });
 
   @override
   Widget build(BuildContext context) {
     final isPicked = item.statusAntrean == 'SUDAH AMBIL';
     final desilNum = int.tryParse(item.desil) ?? 0;
+
+    final initials = item.namaLengkap
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .take(2)
+        .map((w) => w[0])
+        .join()
+        .toUpperCase();
 
     Color desilBg = const Color(0xFFF3F4F6);
     Color desilFg = const Color(0xFF4B5563);
@@ -823,46 +460,41 @@ class _ApplicantQueueCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF3F4F6),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
+                  CircleAvatar(
+                    radius: 19,
+                    backgroundColor: const Color(0xFFFFECEE),
                     child: Text(
-                      item.queueCode,
+                      initials.isEmpty ? '?' : initials,
                       style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF4B5563),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFFCC2331),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  if (item.nfcUid.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEAFBF0),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.nfc_rounded, size: 12, color: Color(0xFF16794C)),
-                          SizedBox(width: 3),
-                          Text(
-                            'NFC',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF16794C),
-                            ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.namaLengkap,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF141416),
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          '${item.queueCode} • NIK ${item.nik}',
+                          style: const TextStyle(fontSize: 11, color: Color(0xFF6B6B75)),
+                        ),
+                      ],
                     ),
-                  const Spacer(),
+                  ),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
@@ -882,16 +514,7 @@ class _ApplicantQueueCard extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                item.namaLengkap,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF141416),
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                'NIK ${item.nik} • RT ${item.rt}/RW ${item.rw}',
+                'RT ${item.rt}/RW ${item.rw} • ${item.dusun.isNotEmpty ? item.dusun : item.desaKelurahan} • ${item.jenisTabung} (${item.jumlahTabung}x)',
                 style: const TextStyle(fontSize: 12, color: Color(0xFF6B6B75)),
               ),
               if (item.desil.isNotEmpty || item.monthlyPickups > 0) ...[
@@ -920,7 +543,7 @@ class _ApplicantQueueCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
-                          'Bulan ini: ${item.monthlyPickups}x',
+                          'Ambil bulan ini: ${item.monthlyPickups}x',
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
@@ -932,35 +555,23 @@ class _ApplicantQueueCard extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: isPicked
-                        ? OutlinedButton.icon(
-                            onPressed: busy ? null : onRequeue,
-                            icon: const Icon(Icons.replay_rounded, size: 16),
-                            label: const Text('Masuk Antrean', style: TextStyle(fontSize: 12)),
-                          )
-                        : ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF16794C),
-                              foregroundColor: Colors.white,
-                            ),
-                            onPressed: busy ? null : onPickup,
-                            icon: const Icon(Icons.check_rounded, size: 16),
-                            label: const Text('Sudah Ambil', style: TextStyle(fontSize: 12)),
-                          ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: busy ? null : onLinkNfc,
-                    icon: const Icon(Icons.nfc_rounded, size: 16),
-                    label: Text(
-                      item.nfcUid.isEmpty ? 'Tautkan' : 'Ubah NFC',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ],
+              SizedBox(
+                width: double.infinity,
+                child: isPicked
+                    ? OutlinedButton.icon(
+                        onPressed: busy ? null : onRequeue,
+                        icon: const Icon(Icons.replay_rounded, size: 16),
+                        label: const Text('Masukkan ke Antrean', style: TextStyle(fontSize: 12)),
+                      )
+                    : ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF16794C),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: busy ? null : onPickup,
+                        icon: const Icon(Icons.check_rounded, size: 16),
+                        label: const Text('Tandai Sudah Ambil', style: TextStyle(fontSize: 12)),
+                      ),
               ),
             ],
           ),
@@ -970,27 +581,45 @@ class _ApplicantQueueCard extends StatelessWidget {
   }
 }
 
-class _StatChip extends StatelessWidget {
+class _KpiCard extends StatelessWidget {
+  final IconData icon;
   final String label;
   final String value;
-  final Color color;
+  final Color accent;
+  final Color bg;
 
-  const _StatChip({required this.label, required this.value, required this.color});
+  const _KpiCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.accent,
+    required this.bg,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0xFFE7E7EE)),
       ),
-      child: Column(
+      child: Row(
         children: [
-          Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: color)),
-          const SizedBox(height: 2),
-          Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF6B6B75))),
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
+            child: Icon(icon, size: 18, color: accent),
+          ),
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: accent)),
+              Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF6B6B75))),
+            ],
+          ),
         ],
       ),
     );

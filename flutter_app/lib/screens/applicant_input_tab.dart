@@ -5,7 +5,6 @@ import 'package:image_picker/image_picker.dart';
 import '../models/kopdes_models.dart';
 import '../services/api_service.dart';
 import '../services/mlkit_ocr_service.dart';
-import '../services/nfc_service.dart';
 
 class ApplicantInputTab extends StatefulWidget {
   final VillageInfo village;
@@ -28,7 +27,6 @@ class ApplicantInputTab extends StatefulWidget {
 class _ApplicantInputTabState extends State<ApplicantInputTab> {
   final ImagePicker _picker = ImagePicker();
   final MlKitOcrService _mlKit = MlKitOcrService();
-  final KopdesNfcService _nfc = KopdesNfcService();
 
   final _nikCtrl = TextEditingController();
   final _namaCtrl = TextEditingController();
@@ -52,7 +50,6 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
   String _kategori = 'Rumah Tangga';
   String _jenisTabung = 'LPG 3 Kg (Subsidi)';
   final int _jumlahTabung = 1;
-  String _nfcUid = '';
   String _ocrSource = 'flutter-mlkit';
 
   String? _ktpImagePath;
@@ -242,25 +239,6 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
     }
   }
 
-  Future<void> _tapNfcUid() async {
-    try {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Tempelkan e-KTP di belakang HP...')),
-      );
-      final res = await _nfc.scanCardUid();
-      if (!mounted) return;
-      setState(() => _nfcUid = res.uid);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('NFC UID terekam: ${res.uid}')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
-      );
-    }
-  }
-
   Future<void> _checkDuplicate() async {
     final nik = _nikCtrl.text.trim();
     final noKk = _noKkCtrl.text.trim();
@@ -279,11 +257,13 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
       final kkDups = (res['kk_duplicates'] as List?) ?? const [];
       if (nikDup != null) {
         setState(() {
-          _dupWarning = 'NIK sudah terdaftar atas nama ${nikDup['nama_lengkap']} (${nikDup['queue_code']}).';
+          _dupWarning =
+              'NIK sudah terdaftar atas nama ${nikDup['nama_lengkap']} (${nikDup['queue_code']}).';
         });
       } else if (kkDups.isNotEmpty) {
         setState(() {
-          _dupWarning = 'No. KK sudah terdaftar (${kkDups.length} anggota). Centang izinkan jika tetap ingin menyimpan.';
+          _dupWarning =
+              'No. KK sudah terdaftar (${kkDups.length} anggota). Centang izinkan jika tetap ingin menyimpan.';
         });
       } else {
         setState(() => _dupWarning = '');
@@ -335,7 +315,6 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
         jumlahTabung: _jumlahTabung,
         desil: _desilCtrl.text.trim(),
         catatan: _catatanCtrl.text.trim(),
-        nfcUid: _nfcUid,
         ocrSource: _ocrSource,
         anggotaKeluarga: _kkMembers,
       );
@@ -379,7 +358,6 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
     _desilCtrl.clear();
     _catatanCtrl.clear();
     setState(() {
-      _nfcUid = '';
       _ktpImagePath = null;
       _kkImagePath = null;
       _ktpBase64 = null;
@@ -393,50 +371,39 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
       children: [
-        // KTP Capture Card
         _PhotoCard(
-          title: '1. Foto e-KTP (ML Kit OCR Offline)',
+          step: '1',
+          title: 'Foto e-KTP (ML Kit OCR Offline)',
           imagePath: _ktpImagePath,
           scanning: _scanningKtp,
           onCamera: () => _pickAndScan('ktp', ImageSource.camera),
           onGallery: () => _pickAndScan('ktp', ImageSource.gallery),
           onAiBoost: _ktpBase64 != null ? () => _scanWithAiServer('ktp') : null,
         ),
-        const SizedBox(height: 10),
-
-        // NFC Link Button
-        Card(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          child: ListTile(
-            leading: Icon(Icons.nfc, color: _nfcUid.isNotEmpty ? Colors.green : const Color(0xFFCC2331)),
-            title: Text(
-              _nfcUid.isNotEmpty ? 'NFC UID: $_nfcUid' : 'Tap NFC e-KTP (Untuk Ambil Gas Cepat)',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
-            ),
-            subtitle: const Text('Opsional — agar pengambilan berikutnya cukup tempel e-KTP', style: TextStyle(fontSize: 11)),
-            trailing: ElevatedButton(
-              onPressed: _tapNfcUid,
-              child: Text(_nfcUid.isEmpty ? 'Tap NFC' : 'Ubah'),
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
 
         if (_dupWarning.isNotEmpty)
           Container(
-            margin: const EdgeInsets.only(bottom: 10),
+            margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: Colors.amber.shade50,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.amber.shade400),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.amber.shade300),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_dupWarning, style: TextStyle(color: Colors.amber.shade900, fontSize: 12, fontWeight: FontWeight.w700)),
+                Text(
+                  _dupWarning,
+                  style: TextStyle(
+                    color: Colors.amber.shade900,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   dense: true,
@@ -448,102 +415,136 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
             ),
           ),
 
-        // KTP Fields
-        _field(_nikCtrl, 'NIK (16 Digit)', keyboard: TextInputType.number),
-        _field(_namaCtrl, 'Nama Lengkap'),
-        Row(
-          children: [
-            Expanded(child: _field(_tempatLahirCtrl, 'Tempat Lahir')),
-            const SizedBox(width: 8),
-            Expanded(child: _field(_tanggalLahirCtrl, 'Tgl Lahir (YYYY-MM-DD)')),
-          ],
+        // Identitas Warga Card
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFE7E7EE)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _StepHeader(step: '2', title: 'Identitas Warga'),
+              const SizedBox(height: 12),
+              _field(_nikCtrl, 'NIK (16 Digit)', keyboard: TextInputType.number),
+              _field(_namaCtrl, 'Nama Lengkap'),
+              Row(
+                children: [
+                  Expanded(child: _field(_tempatLahirCtrl, 'Tempat Lahir')),
+                  const SizedBox(width: 8),
+                  Expanded(child: _field(_tanggalLahirCtrl, 'Tgl Lahir (YYYY-MM-DD)')),
+                ],
+              ),
+              DropdownButtonFormField<String>(
+                value: _jenisKelamin,
+                decoration: const InputDecoration(labelText: 'Jenis Kelamin'),
+                items: const [
+                  DropdownMenuItem(value: 'LAKI-LAKI', child: Text('LAKI-LAKI')),
+                  DropdownMenuItem(value: 'PEREMPUAN', child: Text('PEREMPUAN')),
+                ],
+                onChanged: (v) => setState(() => _jenisKelamin = v ?? 'LAKI-LAKI'),
+              ),
+              const SizedBox(height: 10),
+              _field(_alamatCtrl, 'Alamat'),
+              Row(
+                children: [
+                  Expanded(child: _field(_rtCtrl, 'RT', keyboard: TextInputType.number)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _field(_rwCtrl, 'RW', keyboard: TextInputType.number)),
+                  const SizedBox(width: 8),
+                  Expanded(flex: 2, child: _field(_dusunCtrl, 'Dusun')),
+                ],
+              ),
+              Row(
+                children: [
+                  Expanded(child: _field(_desaCtrl, 'Desa/Kelurahan')),
+                  const SizedBox(width: 8),
+                  Expanded(child: _field(_kecamatanCtrl, 'Kecamatan')),
+                ],
+              ),
+            ],
+          ),
         ),
-        DropdownButtonFormField<String>(
-          value: _jenisKelamin,
-          decoration: const InputDecoration(labelText: 'Jenis Kelamin', border: OutlineInputBorder(), isDense: true),
-          items: const [
-            DropdownMenuItem(value: 'LAKI-LAKI', child: Text('LAKI-LAKI')),
-            DropdownMenuItem(value: 'PEREMPUAN', child: Text('PEREMPUAN')),
-          ],
-          onChanged: (v) => setState(() => _jenisKelamin = v ?? 'LAKI-LAKI'),
-        ),
-        const SizedBox(height: 10),
-        _field(_alamatCtrl, 'Alamat'),
-        Row(
-          children: [
-            Expanded(child: _field(_rtCtrl, 'RT', keyboard: TextInputType.number)),
-            const SizedBox(width: 8),
-            Expanded(child: _field(_rwCtrl, 'RW', keyboard: TextInputType.number)),
-            const SizedBox(width: 8),
-            Expanded(flex: 2, child: _field(_dusunCtrl, 'Dusun')),
-          ],
-        ),
-        Row(
-          children: [
-            Expanded(child: _field(_desaCtrl, 'Desa/Kelurahan')),
-            const SizedBox(width: 8),
-            Expanded(child: _field(_kecamatanCtrl, 'Kecamatan')),
-          ],
-        ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
 
-        // KK Capture Card
+        // KK + LPG Card
         _PhotoCard(
-          title: '2. Foto Kartu Keluarga (Opsional)',
+          step: '3',
+          title: 'Foto Kartu Keluarga (Opsional)',
           imagePath: _kkImagePath,
           scanning: _scanningKk,
           onCamera: () => _pickAndScan('kk', ImageSource.camera),
           onGallery: () => _pickAndScan('kk', ImageSource.gallery),
           onAiBoost: _kkBase64 != null ? () => _scanWithAiServer('kk') : null,
         ),
-        const SizedBox(height: 10),
-        _field(_noKkCtrl, 'No. KK (16 Digit)', keyboard: TextInputType.number),
-        _field(_kepalaKkCtrl, 'Nama Kepala Keluarga'),
-        if (_kkMembers.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Text('Terdeteksi ${_kkMembers.length} anggota KK', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.green)),
-          ),
-
-        Row(
-          children: [
-            Expanded(child: _field(_noHpCtrl, 'No. HP / WA', keyboard: TextInputType.phone)),
-            const SizedBox(width: 8),
-            Expanded(child: _field(_desilCtrl, 'Desil (1-10)', keyboard: TextInputType.number)),
-          ],
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                value: _kategori,
-                decoration: const InputDecoration(labelText: 'Kategori', border: OutlineInputBorder(), isDense: true),
-                items: const [
-                  DropdownMenuItem(value: 'Rumah Tangga', child: Text('Rumah Tangga')),
-                  DropdownMenuItem(value: 'Usaha Mikro', child: Text('Usaha Mikro')),
-                  DropdownMenuItem(value: 'Pengecer/Lainnya', child: Text('Pengecer/Lainnya')),
-                ],
-                onChanged: (v) => setState(() => _kategori = v ?? 'Rumah Tangga'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                value: _jenisTabung,
-                decoration: const InputDecoration(labelText: 'Jenis Tabung', border: OutlineInputBorder(), isDense: true),
-                items: const [
-                  DropdownMenuItem(value: 'LPG 3 Kg (Subsidi)', child: Text('LPG 3 Kg')),
-                  DropdownMenuItem(value: 'Bright Gas 5.5 Kg', child: Text('Bright Gas 5.5')),
-                  DropdownMenuItem(value: 'LPG 12 Kg', child: Text('LPG 12 Kg')),
-                ],
-                onChanged: (v) => setState(() => _jenisTabung = v ?? 'LPG 3 Kg (Subsidi)'),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        _field(_catatanCtrl, 'Catatan (Opsional)'),
         const SizedBox(height: 12),
+
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFE7E7EE)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _StepHeader(step: '4', title: 'Data KK, Desil & Tabung LPG'),
+              const SizedBox(height: 12),
+              _field(_noKkCtrl, 'No. KK (16 Digit)', keyboard: TextInputType.number),
+              _field(_kepalaKkCtrl, 'Nama Kepala Keluarga'),
+              if (_kkMembers.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(
+                    'Terdeteksi ${_kkMembers.length} anggota KK',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.green),
+                  ),
+                ),
+              Row(
+                children: [
+                  Expanded(child: _field(_noHpCtrl, 'No. HP / WA', keyboard: TextInputType.phone)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _field(_desilCtrl, 'Desil (1-10)', keyboard: TextInputType.number)),
+                ],
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      value: _kategori,
+                      decoration: const InputDecoration(labelText: 'Kategori'),
+                      items: const [
+                        DropdownMenuItem(value: 'Rumah Tangga', child: Text('Rumah Tangga')),
+                        DropdownMenuItem(value: 'Usaha Mikro', child: Text('Usaha Mikro')),
+                        DropdownMenuItem(value: 'Pengecer/Lainnya', child: Text('Pengecer/Lainnya')),
+                      ],
+                      onChanged: (v) => setState(() => _kategori = v ?? 'Rumah Tangga'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      value: _jenisTabung,
+                      decoration: const InputDecoration(labelText: 'Jenis Tabung'),
+                      items: const [
+                        DropdownMenuItem(value: 'LPG 3 Kg (Subsidi)', child: Text('LPG 3 Kg')),
+                        DropdownMenuItem(value: 'Bright Gas 5.5 Kg', child: Text('Bright Gas 5.5')),
+                        DropdownMenuItem(value: 'LPG 12 Kg', child: Text('LPG 12 Kg')),
+                      ],
+                      onChanged: (v) => setState(() => _jenisTabung = v ?? 'LPG 3 Kg (Subsidi)'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              _field(_catatanCtrl, 'Catatan (Opsional)'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
 
         SizedBox(
           width: double.infinity,
@@ -551,20 +552,22 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFCC2331),
               foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 15),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              padding: const EdgeInsets.symmetric(vertical: 16),
             ),
             onPressed: _saving ? null : _submit,
             icon: _saving
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                : const Icon(Icons.save),
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : const Icon(Icons.save_rounded),
             label: Text(
               _saving ? 'Menyimpan...' : 'Simpan ke Waiting List',
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
             ),
           ),
         ),
-        const SizedBox(height: 24),
       ],
     );
   }
@@ -575,19 +578,47 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
       child: TextField(
         controller: ctrl,
         keyboardType: keyboard,
-        decoration: InputDecoration(
-          labelText: label,
-          filled: true,
-          fillColor: Colors.white,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-          isDense: true,
-        ),
+        decoration: InputDecoration(labelText: label),
       ),
     );
   }
 }
 
+class _StepHeader extends StatelessWidget {
+  final String step;
+  final String title;
+
+  const _StepHeader({required this.step, required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(
+          width: 24,
+          height: 24,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: const Color(0xFFCC2331),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            step,
+            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          title,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF141416)),
+        ),
+      ],
+    );
+  }
+}
+
 class _PhotoCard extends StatelessWidget {
+  final String step;
   final String title;
   final String? imagePath;
   final bool scanning;
@@ -596,6 +627,7 @@ class _PhotoCard extends StatelessWidget {
   final VoidCallback? onAiBoost;
 
   const _PhotoCard({
+    required this.step,
     required this.title,
     required this.imagePath,
     required this.scanning,
@@ -606,51 +638,62 @@ class _PhotoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-            if (imagePath != null) ...[
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: Image.file(File(imagePath!), height: 140, width: double.infinity, fit: BoxFit.cover),
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFE7E7EE)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _StepHeader(step: step, title: title),
+          if (imagePath != null) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.file(
+                File(imagePath!),
+                height: 150,
+                width: double.infinity,
+                fit: BoxFit.cover,
               ),
-            ],
-            if (scanning)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: LinearProgressIndicator(minHeight: 3),
-              ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                ElevatedButton.icon(
-                  onPressed: scanning ? null : onCamera,
-                  icon: const Icon(Icons.camera_alt, size: 16),
-                  label: const Text('Kamera', style: TextStyle(fontSize: 12)),
-                ),
-                OutlinedButton.icon(
-                  onPressed: scanning ? null : onGallery,
-                  icon: const Icon(Icons.photo_library, size: 16),
-                  label: const Text('Galeri', style: TextStyle(fontSize: 12)),
-                ),
-                if (onAiBoost != null)
-                  OutlinedButton.icon(
-                    onPressed: scanning ? null : onAiBoost,
-                    icon: const Icon(Icons.auto_awesome, size: 16),
-                    label: const Text('AI Server', style: TextStyle(fontSize: 12)),
-                  ),
-              ],
             ),
           ],
-        ),
+          if (scanning)
+            const Padding(
+              padding: EdgeInsets.only(top: 10),
+              child: LinearProgressIndicator(minHeight: 3),
+            ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF141416),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: scanning ? null : onCamera,
+                icon: const Icon(Icons.camera_alt_rounded, size: 16),
+                label: const Text('Kamera', style: TextStyle(fontSize: 12)),
+              ),
+              OutlinedButton.icon(
+                onPressed: scanning ? null : onGallery,
+                icon: const Icon(Icons.photo_library_rounded, size: 16),
+                label: const Text('Galeri', style: TextStyle(fontSize: 12)),
+              ),
+              if (onAiBoost != null)
+                OutlinedButton.icon(
+                  onPressed: scanning ? null : onAiBoost,
+                  icon: const Icon(Icons.auto_awesome_rounded, size: 16, color: Color(0xFFCC2331)),
+                  label: const Text('AI Server', style: TextStyle(fontSize: 12)),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

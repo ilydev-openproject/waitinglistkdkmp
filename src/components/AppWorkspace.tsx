@@ -389,7 +389,7 @@ export function AppWorkspace({
               <ul className="space-y-1.5 text-xs text-zinc-700">
                 <li className="flex items-center gap-2">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#CC2331]" />
-                  <span>Tap NFC e-KTP untuk konfirmasi ambil gas instan</span>
+                  <span>Kelola antrean &amp; konfirmasi ambil gas langsung dari HP</span>
                 </li>
                 <li className="flex items-center gap-2">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#CC2331]" />
@@ -409,7 +409,7 @@ export function AppWorkspace({
                   className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#CC2331] px-4 py-3 text-xs font-extrabold text-white shadow-md transition hover:bg-[#b51c29]"
                 >
                   <Download className="h-4 w-4" />
-                  <span>Download APK Android (v1.2.2)</span>
+                  <span>Download APK Android (v1.3.0)</span>
                 </a>
                 <button
                   type="button"

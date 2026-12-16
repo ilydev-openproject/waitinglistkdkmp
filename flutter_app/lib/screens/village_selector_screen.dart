@@ -21,10 +21,9 @@ class _VillageSelectorScreenState extends State<VillageSelectorScreen> {
 
   List<VillageInfo> _villages = [];
   String _search = '';
+  String _sessionToken = '';
   bool _loading = true;
   String _error = '';
-
-  String _sessionToken = '';
 
   @override
   void initState() {
@@ -114,12 +113,12 @@ class _VillageSelectorScreenState extends State<VillageSelectorScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (ctx) => Padding(
         padding: EdgeInsets.fromLTRB(
           20,
-          16,
+          14,
           20,
           MediaQuery.of(ctx).viewInsets.bottom + 24,
         ),
@@ -129,7 +128,7 @@ class _VillageSelectorScreenState extends State<VillageSelectorScreen> {
           children: [
             Center(
               child: Container(
-                width: 40,
+                width: 42,
                 height: 4,
                 decoration: BoxDecoration(
                   color: Colors.grey.shade300,
@@ -207,86 +206,84 @@ class _VillageSelectorScreenState extends State<VillageSelectorScreen> {
                   20,
                   MediaQuery.of(context).padding.top + 16,
                   20,
-                  22,
+                  24,
                 ),
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [Color(0xFFD92636), Color(0xFF9C1521)],
+                    colors: [Color(0xFFD92636), Color(0xFF96121E)],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
-                  borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+                  borderRadius: BorderRadius.vertical(bottom: Radius.circular(30)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          width: 48,
+                          height: 48,
+                          padding: const EdgeInsets.all(6),
                           decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.18),
-                            borderRadius: BorderRadius.circular(999),
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.14),
+                                blurRadius: 10,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
                           ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
+                          child: Image.asset(
+                            'assets/images/logo-kdkmp.png',
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(Icons.local_fire_department, color: Colors.white, size: 14),
-                              SizedBox(width: 5),
-                              Text(
-                                'KOPDES LPG MOBILE',
+                              const Text(
+                                'Kopdes Merah Putih',
                                 style: TextStyle(
                                   color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.8,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                              Text(
+                                'Waiting List Gas LPG • Mobile App',
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.85),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        Row(
-                          children: [
-                            IconButton(
-                              onPressed: _openSettingsSheet,
-                              icon: const Icon(Icons.tune_rounded, color: Colors.white),
-                              tooltip: 'Pengaturan',
-                            ),
-                            IconButton(
-                              onPressed: _loadVillages,
-                              icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-                              tooltip: 'Refresh',
-                            ),
-                          ],
+                        IconButton(
+                          onPressed: _openSettingsSheet,
+                          icon: const Icon(Icons.tune_rounded, color: Colors.white),
+                          tooltip: 'Pengaturan',
+                        ),
+                        IconButton(
+                          onPressed: _loadVillages,
+                          icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                          tooltip: 'Refresh',
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
-                    const Text(
-                      'Kopdes Merah Putih',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Antrean Gas LPG • Tap NFC e-KTP & ML Kit OCR',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.86),
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 18),
                     TextField(
                       controller: _searchController,
                       onChanged: (v) => setState(() => _search = v),
                       decoration: InputDecoration(
-                        hintText: 'Cari nama desa...',
+                        hintText: 'Cari nama desa atau kecamatan...',
                         prefixIcon: const Icon(Icons.search_rounded),
                         suffixIcon: _search.isNotEmpty
                             ? IconButton(
@@ -345,7 +342,7 @@ class _VillageSelectorScreenState extends State<VillageSelectorScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'DESA TERSEDIA (${activeVillages.length})',
+                          'PILIH DESA (${activeVillages.length})',
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
@@ -357,7 +354,7 @@ class _VillageSelectorScreenState extends State<VillageSelectorScreen> {
                           onTap: _openSettingsSheet,
                           borderRadius: BorderRadius.circular(999),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                             decoration: BoxDecoration(
                               color: Colors.white,
                               borderRadius: BorderRadius.circular(999),
@@ -453,13 +450,17 @@ class _VillageCard extends StatelessWidget {
               Container(
                 width: 46,
                 height: 46,
+                padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  color: village.maintenance ? const Color(0xFFF4F4F5) : const Color(0xFFFFECEE),
+                  color: village.maintenance ? const Color(0xFFF4F4F5) : const Color(0xFFFFF5F5),
                   borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: village.maintenance ? const Color(0xFFE5E7EB) : const Color(0xFFFEE2E2),
+                  ),
                 ),
-                child: Icon(
-                  village.maintenance ? Icons.build_rounded : Icons.storefront_rounded,
-                  color: village.maintenance ? const Color(0xFF71717A) : const Color(0xFFCC2331),
+                child: Image.asset(
+                  'assets/images/logo-kdkmp.png',
+                  fit: BoxFit.contain,
                 ),
               ),
               const SizedBox(width: 12),
@@ -494,7 +495,7 @@ class _VillageCard extends StatelessWidget {
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: badgeColor),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
               const Icon(Icons.chevron_right_rounded, color: Color(0xFF9CA3AF)),
             ],
           ),

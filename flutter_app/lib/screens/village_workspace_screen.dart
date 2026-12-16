@@ -67,39 +67,56 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
         backgroundColor: const Color(0xFF141416),
         foregroundColor: Colors.white,
         titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: Row(
           children: [
-            Text(
-              _village.kopdesName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+            Container(
+              width: 34,
+              height: 34,
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Image.asset('assets/images/logo-kdkmp.png', fit: BoxFit.contain),
             ),
-            const SizedBox(height: 2),
-            Row(
-              children: [
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: _village.sheetConfigured
-                        ? const Color(0xFF34D399)
-                        : const Color(0xFFFBBF24),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    _petugasName.isNotEmpty
-                        ? 'Petugas: $_petugasName • /${_village.slug}'
-                        : '/${_village.slug} • ${_village.sheetConfigured ? 'Sheet Aktif' : 'Belum Terhubung'}',
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _village.kopdesName,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, color: Colors.white70),
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _village.sheetConfigured
+                              ? const Color(0xFF34D399)
+                              : const Color(0xFFFBBF24),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          _petugasName.isNotEmpty
+                              ? 'Petugas: $_petugasName • /${_village.slug}'
+                              : '/${_village.slug} • ${_village.sheetConfigured ? 'Sheet Aktif' : 'Belum Terhubung'}',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11, color: Colors.white70),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -121,6 +138,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
             loading: _loading,
             error: _error,
             onRefresh: _loadApplicants,
+            onGoInput: () => setState(() => _tabIndex = 1),
           ),
           ApplicantInputTab(
             village: _village,
@@ -159,18 +177,18 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
           onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
           destinations: const [
             NavigationDestination(
-              icon: Icon(Icons.nfc_outlined),
-              selectedIcon: Icon(Icons.nfc),
-              label: 'Antrean & NFC',
+              icon: Icon(Icons.format_list_bulleted_rounded),
+              selectedIcon: Icon(Icons.list_alt_rounded),
+              label: 'Antrean',
             ),
             NavigationDestination(
               icon: Icon(Icons.person_add_outlined),
-              selectedIcon: Icon(Icons.person_add),
+              selectedIcon: Icon(Icons.person_add_rounded),
               label: 'Input Warga',
             ),
             NavigationDestination(
               icon: Icon(Icons.tune_outlined),
-              selectedIcon: Icon(Icons.tune),
+              selectedIcon: Icon(Icons.tune_rounded),
               label: 'Konfigurasi',
             ),
           ],

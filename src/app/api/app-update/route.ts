@@ -3,13 +3,14 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 const APP_RELEASE_INFO = {
-  version: '1.2.2',
-  build_number: 5,
+  version: '1.3.0',
+  build_number: 6,
   apk_path: '/downloads/kopdes-lpg.apk',
   changelog: [
-    'Perbaikan redirect otomatis setelah login Hubungkan Google (tanpa tampil JSON)',
-    'Resumable download & auto-retry untuk update APK lebih stabil',
-    'Menu Konfigurasi lengkap di mobile (Buat Sheet & Drive, GAS, Auth)',
+    'Desain UI mobile-first lebih kaya dengan logo resmi Kopdes Merah Putih',
+    'Logo aplikasi Android baru di layar utama HP',
+    'Hapus sistem NFC untuk alur antrean & input warga lebih ringan',
+    'Login Hubungkan Google langsung di dalam aplikasi + auto-popup update',
   ],
   force_update: false,
 };
