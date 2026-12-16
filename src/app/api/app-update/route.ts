@@ -3,13 +3,13 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 const APP_RELEASE_INFO = {
-  version: '1.2.0',
-  build_number: 3,
+  version: '1.2.1',
+  build_number: 4,
   apk_path: '/downloads/kopdes-lpg.apk',
   changelog: [
-    'Login Hubungkan Google langsung di dalam aplikasi (tanpa keluar ke Chrome)',
+    'Perbaikan redirect otomatis setelah login Hubungkan Google (tanpa tampil JSON)',
+    'Resumable download & auto-retry untuk update APK lebih stabil',
     'Menu Konfigurasi lengkap di mobile (Buat Sheet & Drive, GAS, Auth)',
-    'UI/UX Mobile modern + Tap NFC e-KTP + ML Kit OCR',
   ],
   force_update: false,
 };

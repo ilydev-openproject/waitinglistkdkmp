@@ -46,6 +46,10 @@ class _InAppGoogleAuthScreenState extends State<InAppGoogleAuthScreen> {
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setUserAgent(_chromeUserAgent)
+      ..addJavaScriptChannel(
+        'KopdesAuth',
+        onMessageReceived: (JavaScriptMessage msg) => _onSessionMessage(msg.message),
+      )
       ..setNavigationDelegate(
         NavigationDelegate(
           onProgress: (p) {
@@ -55,6 +59,35 @@ class _InAppGoogleAuthScreenState extends State<InAppGoogleAuthScreen> {
         ),
       )
       ..loadRequest(Uri.parse(authUrl));
+  }
+
+  Future<void> _onSessionMessage(String raw) async {
+    if (!mounted) return;
+    try {
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      final token = (json['token'] ?? '').toString();
+      final user = (json['user'] as Map<String, dynamic>?) ?? const {};
+      final email = (user['email'] ?? '').toString();
+
+      if (token.isNotEmpty) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('kopdes_session_token', token);
+        if (!mounted) return;
+        Navigator.of(context).pop(GoogleAuthResult(token: token, email: email));
+        return;
+      }
+      setState(() {
+        _extracting = false;
+        _error = (json['error'] ?? 'Sesi Google tidak ditemukan setelah login.').toString();
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _extracting = false;
+          _error = 'Gagal memproses sesi login: $e';
+        });
+      }
+    }
   }
 
   Future<void> _handleUrlLoaded(String url) async {
@@ -72,47 +105,13 @@ class _InAppGoogleAuthScreenState extends State<InAppGoogleAuthScreen> {
     }
 
     if (uri.queryParameters['oauth'] == 'connected') {
-      _extracting = true;
-      await _controller.loadRequest(
-        Uri.parse('$_cleanBase/api/auth/session?include_token=1'),
+      setState(() => _extracting = true);
+      await _controller.runJavaScript(
+        "fetch('/api/auth/session?include_token=1', { credentials: 'include' })"
+        ".then(function(r){ return r.text(); })"
+        ".then(function(t){ KopdesAuth.postMessage(t); })"
+        ".catch(function(e){ KopdesAuth.postMessage(JSON.stringify({ ok: false, error: String(e) })); });",
       );
-      return;
-    }
-
-    if (uri.path == '/api/auth/session') {
-      _extracting = true;
-      try {
-        final raw = await _controller.runJavaScriptReturningResult(
-          'document.body.innerText',
-        );
-        var text = raw.toString().trim();
-        if (text.startsWith('"') && text.endsWith('"')) {
-          text = jsonDecode(text).toString();
-        }
-        final json = jsonDecode(text) as Map<String, dynamic>;
-        final token = (json['token'] ?? '').toString();
-        final user = (json['user'] as Map<String, dynamic>?) ?? const {};
-        final email = (user['email'] ?? '').toString();
-
-        if (token.isNotEmpty) {
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString('kopdes_session_token', token);
-          if (!mounted) return;
-          Navigator.of(context).pop(GoogleAuthResult(token: token, email: email));
-          return;
-        }
-        setState(() {
-          _extracting = false;
-          _error = 'Sesi Google tidak ditemukan setelah login.';
-        });
-      } catch (e) {
-        if (mounted) {
-          setState(() {
-            _extracting = false;
-            _error = 'Gagal mengambil sesi login: $e';
-          });
-        }
-      }
     }
   }
 
@@ -133,19 +132,44 @@ class _InAppGoogleAuthScreenState extends State<InAppGoogleAuthScreen> {
               )
             : null,
       ),
-      body: Column(
+      body: Stack(
         children: [
-          if (_error.isNotEmpty)
+          Column(
+            children: [
+              if (_error.isNotEmpty)
+                Container(
+                  width: double.infinity,
+                  color: Colors.red.shade50,
+                  padding: const EdgeInsets.all(12),
+                  child: Text(
+                    _error,
+                    style: TextStyle(
+                      color: Colors.red.shade800,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              Expanded(child: WebViewWidget(controller: _controller)),
+            ],
+          ),
+          if (_extracting)
             Container(
-              width: double.infinity,
-              color: Colors.red.shade50,
-              padding: const EdgeInsets.all(12),
-              child: Text(
-                _error,
-                style: TextStyle(color: Colors.red.shade800, fontSize: 12, fontWeight: FontWeight.w700),
+              color: Colors.white.withValues(alpha: 0.92),
+              child: const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(),
+                    SizedBox(height: 14),
+                    Text(
+                      'Menyimpan koneksi akun Google...',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                    ),
+                  ],
+                ),
               ),
             ),
-          Expanded(child: WebViewWidget(controller: _controller)),
         ],
       ),
     );

@@ -32,9 +32,11 @@ class AppUpdateInfo {
 }
 
 class AppUpdaterService {
-  static const String currentVersion = '1.2.0';
-  static const int currentBuildNumber = 3;
+  static const String currentVersion = '1.2.1';
+  static const int currentBuildNumber = 4;
   static const MethodChannel _channel = MethodChannel('id.kopdes.merahputih/updater');
+  static bool _promptShowing = false;
+  static DateTime? _lastCheckedAt;
 
   static Future<void> openExternalUrl(String url) async {
     await _channel.invokeMethod('openUrl', {'url': url});
@@ -141,6 +143,14 @@ class AppUpdaterService {
     String baseUrl, {
     bool notifyIfUpToDate = false,
   }) async {
+    if (_promptShowing) return;
+    if (!notifyIfUpToDate && _lastCheckedAt != null) {
+      if (DateTime.now().difference(_lastCheckedAt!) < const Duration(seconds: 30)) {
+        return;
+      }
+    }
+    _lastCheckedAt = DateTime.now();
+
     try {
       final info = await checkForUpdate(baseUrl);
       if (!context.mounted) return;
@@ -163,7 +173,12 @@ class AppUpdaterService {
         return;
       }
 
-      await showUpdateDialog(context, info);
+      _promptShowing = true;
+      try {
+        await showUpdateDialog(context, info);
+      } finally {
+        _promptShowing = false;
+      }
     } catch (e) {
       if (notifyIfUpToDate && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
