@@ -43,6 +43,7 @@ import {
   validateNikInfo,
 } from '@/lib/validators';
 import { BoxSelect, type BoxSelectOption } from './BoxSelect';
+import { CameraOcrScannerModal } from './CameraOcrScannerModal';
 import { CekDesilWidget } from './CekDesilWidget';
 import { DESIL_VALUES, getDesilMeta } from '@/lib/desil';
 import { FamilyMembersTable } from './FamilyMembersTable';
@@ -136,6 +137,7 @@ export function ScanAndInputForm({
   const [ktpSlot, setKtpSlot] = useState<ImageSlot | null>(null);
   const [kkSlot, setKkSlot] = useState<ImageSlot | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [cameraModalKind, setCameraModalKind] = useState<'ktp' | 'kk' | null>(null);
 
   const [ktpScanStatus, setKtpScanStatus] = useState<CardScanStatus>('idle');
   const [kkScanStatus, setKkScanStatus] = useState<CardScanStatus>('idle');
@@ -406,13 +408,45 @@ export function ScanAndInputForm({
     }
   };
 
+  const handleCameraCaptured = async (
+    kind: 'ktp' | 'kk',
+    dataUrl: string,
+    ocr: OcrExtractionResponse
+  ) => {
+    setCameraModalKind(null);
+    setErrorMsg('');
+    setSuccessInfo(null);
+    try {
+      const maxDim = kind === 'ktp' ? 1280 : 1500;
+      const prepared = await processImageInBrowser(dataUrl, 0, maxDim, 0.8);
+      const slot: ImageSlot = { originalDataUrl: dataUrl, rotation: 0, prepared };
+      if (kind === 'ktp') {
+        setKtpSlot(slot);
+        setKtpScanStatus('done');
+        setKtpScanNote(
+          ocr.ktp.nik
+            ? `Auto-Capture • ${ocr.ktp.nama_lengkap || ocr.ktp.nik}`
+            : 'Auto-Capture (cek NIK)'
+        );
+      } else {
+        setKkSlot(slot);
+        setKkScanStatus('done');
+        const count = ocr.anggota_keluarga?.length || 0;
+        setKkScanNote(count > 0 ? `Auto-Capture • ${count} anggota` : 'Auto-Capture');
+      }
+      mergeExtraction(kind, ocr);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memproses hasil kamera.');
+    }
+  };
+
   const handleRotateImage = async (kind: 'ktp' | 'kk') => {
     const slot = kind === 'ktp' ? ktpSlot : kkSlot;
     if (!slot) return;
     const nextRot = (slot.rotation + 90) % 360;
     try {
-      const maxDim = kind === 'ktp' ? 960 : 1180;
-      const prepared = await processImageInBrowser(slot.originalDataUrl, nextRot, maxDim, 0.72);
+      const maxDim = kind === 'ktp' ? 1280 : 1500;
+      const prepared = await processImageInBrowser(slot.originalDataUrl, nextRot, maxDim, 0.8);
       const updated: ImageSlot = { ...slot, rotation: nextRot, prepared };
       if (kind === 'ktp') setKtpSlot(updated);
       else setKkSlot(updated);
@@ -865,11 +899,12 @@ export function ScanAndInputForm({
 
             <PhotoUploadCard
               label="Foto e-KTP"
-              hint="NIK, Nama & Alamat terlihat jelas"
+              hint="Arahkan kamera ke KTP — otomatis jepret saat NIK terbaca"
               icon={<IdCard className="h-6 w-6 text-zinc-400" />}
               slot={ktpSlot}
               scanStatus={ktpScanStatus}
               scanNote={ktpScanNote}
+              onOpenCamera={() => setCameraModalKind('ktp')}
               onSelectFile={(file) => handleSelectImage('ktp', file)}
               onRotate={() => handleRotateImage('ktp')}
               onRetry={() => ktpSlot && void runAutoScanForSlot('ktp', ktpSlot.prepared.dataUrl)}
@@ -1417,6 +1452,7 @@ export function ScanAndInputForm({
               slot={kkSlot}
               scanStatus={kkScanStatus}
               scanNote={kkScanNote}
+              onOpenCamera={() => setCameraModalKind('kk')}
               onSelectFile={(file) => handleSelectImage('kk', file)}
               onRotate={() => handleRotateImage('kk')}
               onRetry={() => kkSlot && void runAutoScanForSlot('kk', kkSlot.prepared.dataUrl)}
@@ -1812,6 +1848,22 @@ export function ScanAndInputForm({
         delayMs={3000}
         secondaryAction={null}
       />
+
+      <CameraOcrScannerModal
+        open={Boolean(cameraModalKind)}
+        mode={cameraModalKind || 'ktp'}
+        onClose={() => setCameraModalKind(null)}
+        onCaptured={({ dataUrl, ocr }) => {
+          if (cameraModalKind) {
+            void handleCameraCaptured(cameraModalKind, dataUrl, ocr);
+          }
+        }}
+        onFallbackFileSelect={(file) => {
+          if (cameraModalKind) {
+            void handleSelectImage(cameraModalKind, file);
+          }
+        }}
+      />
     </form>
   );
 }
@@ -1838,6 +1890,7 @@ interface PhotoUploadCardProps {
   slot: ImageSlot | null;
   scanStatus: CardScanStatus;
   scanNote: string;
+  onOpenCamera: () => void;
   onSelectFile: (file: File | undefined) => void;
   onRotate: () => void;
   onRetry: () => void;
@@ -1853,6 +1906,7 @@ function PhotoUploadCard({
   slot,
   scanStatus,
   scanNote,
+  onOpenCamera,
   onSelectFile,
   onRotate,
   onRetry,
@@ -1941,20 +1995,14 @@ function PhotoUploadCard({
           <p className="mb-3.5 mt-0.5 text-[11px] text-zinc-400">{hint}</p>
 
           <div className="flex w-full gap-2">
-            <label className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#CC2331] px-3 text-xs font-bold text-white shadow-[0_4px_12px_rgba(204,35,49,0.2)] transition hover:bg-[#B01B27] active:scale-[0.97]">
+            <button
+              type="button"
+              onClick={onOpenCamera}
+              className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#CC2331] px-3 text-xs font-bold text-white shadow-[0_4px_12px_rgba(204,35,49,0.2)] transition hover:bg-[#B01B27] active:scale-[0.97]"
+            >
               <Camera className="h-4 w-4" />
-              Kamera
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="hidden"
-                onChange={(e) => {
-                  onSelectFile(e.target.files?.[0]);
-                  e.target.value = '';
-                }}
-              />
-            </label>
+              Kamera (Auto)
+            </button>
             <label className="inline-flex min-h-[44px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-[#F8F8FA] px-3 text-xs font-bold text-[#141416] transition hover:bg-zinc-100 active:scale-[0.97]">
               <FolderOpen className="h-4 w-4 text-zinc-500" />
               Galeri / WA

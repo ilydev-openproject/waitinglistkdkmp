@@ -8,17 +8,25 @@ import {
 } from './validators';
 import type { KkFields, KkMember, KtpFields, OcrExtractionResponse } from './types';
 
+interface TesseractWorkerLike {
+  recognize: (image: string | HTMLCanvasElement) => Promise<{ data: { text: string } }>;
+  terminate?: () => Promise<unknown>;
+}
+
 declare global {
   interface Window {
     Tesseract?: {
       recognize: (
-        image: string,
+        image: string | HTMLCanvasElement,
         lang: string,
         opts?: Record<string, unknown>
       ) => Promise<{ data: { text: string } }>;
+      createWorker?: (langs: string | string[]) => Promise<TesseractWorkerLike>;
     };
   }
 }
+
+let cachedWorkerPromise: Promise<TesseractWorkerLike> | null = null;
 
 async function ensureTesseractLoaded(): Promise<NonNullable<Window['Tesseract']>> {
   if (typeof window === 'undefined') {
@@ -48,82 +56,171 @@ async function ensureTesseractLoaded(): Promise<NonNullable<Window['Tesseract']>
   return window.Tesseract;
 }
 
+async function getOcrRunner(): Promise<(image: string | HTMLCanvasElement) => Promise<string>> {
+  const Tesseract = await ensureTesseractLoaded();
+  if (typeof Tesseract.createWorker === 'function') {
+    if (!cachedWorkerPromise) {
+      cachedWorkerPromise = Tesseract.createWorker('ind+eng').catch((err) => {
+        cachedWorkerPromise = null;
+        throw err;
+      });
+    }
+    try {
+      const worker = await cachedWorkerPromise;
+      return async (img) => {
+        const res = await worker.recognize(img);
+        return res?.data?.text || '';
+      };
+    } catch {
+      cachedWorkerPromise = null;
+    }
+  }
+  return async (img) => {
+    const res = await Tesseract.recognize(img, 'ind+eng');
+    return res?.data?.text || '';
+  };
+}
+
 /**
  * Preprocess document photo on an offscreen canvas (upscale small text, grayscale,
- * and contrast stretch) before passing to Tesseract OCR. Original color photo is kept intact for Drive.
+ * contrast stretch, optional binary threshold for NIK) before passing to Tesseract OCR.
  */
-async function preprocessImageForOcr(dataUrl: string): Promise<string> {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return dataUrl;
+async function preprocessImageForOcr(
+  input: string | HTMLCanvasElement,
+  opts: { threshold?: boolean; cropTopBand?: boolean } = {}
+): Promise<HTMLCanvasElement | string> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return input;
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Gagal memuat gambar OCR.'));
-      el.src = dataUrl;
-    });
+    let srcCanvas: HTMLCanvasElement | null = null;
+    let srcW = 0;
+    let srcH = 0;
 
-    const srcW = img.naturalWidth || img.width;
-    const srcH = img.naturalHeight || img.height;
-    if (!srcW || !srcH) return dataUrl;
+    if (typeof input === 'string') {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Gagal memuat gambar OCR.'));
+        el.src = input;
+      });
+      srcW = img.naturalWidth || img.width;
+      srcH = img.naturalHeight || img.height;
+      if (!srcW || !srcH) return input;
 
-    // Target ~1400..2000px on the longest side for crisp glyph recognition
-    const longest = Math.max(srcW, srcH);
+      const c = document.createElement('canvas');
+      c.width = srcW;
+      c.height = srcH;
+      const cctx = c.getContext('2d');
+      if (!cctx) return input;
+      cctx.drawImage(img, 0, 0, srcW, srcH);
+      srcCanvas = c;
+    } else {
+      srcCanvas = input;
+      srcW = input.width;
+      srcH = input.height;
+      if (!srcW || !srcH) return input;
+    }
+
+    // Optional ROI crop focusing on the NIK band (top ~12%..44% of e-KTP frame)
+    const sx = opts.cropTopBand ? Math.round(srcW * 0.18) : 0;
+    const sy = opts.cropTopBand ? Math.round(srcH * 0.12) : 0;
+    const sw = opts.cropTopBand ? Math.round(srcW * 0.68) : srcW;
+    const sh = opts.cropTopBand ? Math.round(srcH * 0.34) : srcH;
+
+    const longest = Math.max(sw, sh);
     let scale = 1;
-    if (longest < 1400) scale = Math.min(2.2, 1600 / longest);
+    if (longest < 1400) scale = Math.min(2.4, 1600 / longest);
     else if (longest > 2200) scale = 2000 / longest;
 
-    const w = Math.round(srcW * scale);
-    const h = Math.round(srcH * scale);
+    const w = Math.max(1, Math.round(sw * scale));
+    const h = Math.max(1, Math.round(sh * scale));
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return dataUrl;
+    if (!ctx) return input;
 
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, 0, w, h);
+    ctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, w, h);
 
     const imgData = ctx.getImageData(0, 0, w, h);
     const px = imgData.data;
-    // Grayscale + moderate contrast stretch (helps blue e-KTP background & small KK font)
-    const contrast = 1.45;
+
+    let lumSum = 0;
+    const lums = new Uint8Array(w * h);
+    const contrast = opts.threshold ? 1.75 : 1.45;
     const intercept = 128 * (1 - contrast);
-    for (let i = 0; i < px.length; i += 4) {
+
+    for (let i = 0, p = 0; i < px.length; i += 4, p++) {
       const lum = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
       const boosted = Math.max(0, Math.min(255, lum * contrast + intercept));
-      px[i] = boosted;
-      px[i + 1] = boosted;
-      px[i + 2] = boosted;
+      lums[p] = boosted;
+      lumSum += boosted;
     }
+
+    const avgLum = lumSum / Math.max(1, lums.length);
+    const cutoff = Math.max(85, Math.min(165, avgLum * 0.88));
+
+    for (let i = 0, p = 0; i < px.length; i += 4, p++) {
+      const v = opts.threshold ? (lums[p] < cutoff ? 0 : 255) : lums[p];
+      px[i] = v;
+      px[i + 1] = v;
+      px[i + 2] = v;
+    }
+
     ctx.putImageData(imgData, 0, 0);
-    return canvas.toDataURL('image/png');
+    return canvas;
   } catch {
-    return dataUrl;
+    return input;
   }
 }
 
 function fixNumericOcrNoise(raw: string): string {
   return raw
-    .replace(/[OoQD]/g, '0')
-    .replace(/[Il|!]/g, '1')
+    .replace(/[OoQDU]/g, '0')
+    .replace(/[Il|!i]/g, '1')
     .replace(/[Zz]/g, '2')
+    .replace(/[Ee]/g, '3')
     .replace(/[Aa]/g, '4')
-    .replace(/[Ss]/g, '5')
-    .replace(/[Gg]/g, '6')
-    .replace(/[Bb]/g, '8')
+    .replace(/[Ss$]/g, '5')
+    .replace(/[Ggb]/g, '6')
+    .replace(/[Tt]/g, '7')
+    .replace(/[B]/g, '8')
     .replace(/\D+/g, '');
 }
 
 function extract16DigitCandidates(text: string): string[] {
-  const matches = text.match(/[0-9OoQDIl|!ZzSsBbGg\s.-]{15,24}/g) || [];
   const results: string[] = [];
-  for (const m of matches) {
-    const digits = fixNumericOcrNoise(m);
+  const addCandidate = (digits: string) => {
     if (digits.length === 16 && !results.includes(digits)) {
       results.push(digits);
+    } else if (digits.length > 16 && digits.length <= 20) {
+      // Try finding a valid 16-digit slice starting with Indonesian province prefix (11..94)
+      for (let i = 0; i <= digits.length - 16; i++) {
+        const sub = digits.slice(i, i + 16);
+        const prov = parseInt(sub.slice(0, 2), 10);
+        if (prov >= 11 && prov <= 94 && !results.includes(sub)) {
+          results.push(sub);
+          break;
+        }
+      }
+    }
+  };
+
+  // First check lines explicitly containing NIK / digits sequence
+  const lines = text.split(/\r?\n/);
+  for (const line of lines) {
+    const cleanLine = line.replace(/^\s*(?:N[I1L]K|MK|NO\.?)\s*[:.;=\-]?\s*/i, '');
+    const seqs = cleanLine.match(/[0-9OoQDUl|!iZzEeAaSs$GgbTtB\s.,-]{14,28}/g) || [];
+    for (const m of seqs) {
+      addCandidate(fixNumericOcrNoise(m));
+    }
+    // Also try fixing the entire stripped tail of a NIK-labeled line
+    if (/N[I1L]K|MK/i.test(line)) {
+      addCandidate(fixNumericOcrNoise(cleanLine));
     }
   }
+
   return results;
 }
 
@@ -292,12 +389,16 @@ export function parseIndonesianKkText(rawText: string): { kk: KkFields; anggota:
   const joined = lines.join('\n');
   const candidates = extract16DigitCandidates(joined);
 
-  // Prefer the 16-digit number near "No." / top of KK if available
-  const noKkLine = lines.slice(0, 8).find((l) => /NO\.?\s*[:.;]?\s*[0-9Oo]{8,}/i.test(l) || /KARTU\s*KELUARGA/i.test(l));
+  const noKkLine = lines
+    .slice(0, 8)
+    .find((l) => /NO\.?\s*[:.;]?\s*[0-9Oo]{8,}/i.test(l) || /KARTU\s*KELUARGA/i.test(l));
   const noKkFromHeader = noKkLine ? extract16DigitCandidates(noKkLine)[0] : '';
   const no_kk = noKkFromHeader || candidates[0] || '';
 
-  const nama_kepala_keluarga = extractLabeledLine(lines, /NAMA\s*KEPALA\s*KELUARGA\s*[:.;-]?\s*(.+)$/i);
+  const nama_kepala_keluarga = extractLabeledLine(
+    lines,
+    /NAMA\s*KEPALA\s*KELUARGA\s*[:.;-]?\s*(.+)$/i
+  );
   const alamat = extractLabeledLine(lines, /^ALAMAT\s*[:.;-]?\s*(.+)$/i);
   const desa_kelurahan = extractLabeledLine(lines, /DESA\s*\/?\s*KELURAHAN\s*[:.;-]?\s*(.+)$/i);
   const kecamatan = extractLabeledLine(lines, /KECAMATAN\s*[:.;-]?\s*(.+)$/i);
@@ -375,12 +476,13 @@ export function parseIndonesianKkText(rawText: string): { kk: KkFields; anggota:
   };
 }
 
-export async function runLocalOcrFallback(
-  ktpDataUrl: string | null,
-  kkDataUrl: string | null,
+/** Run Pure OCR directly on an image DataURL or cropped Canvas (used by live camera auto-capture too). */
+export async function runPureOcrOnInput(
+  ktpInput: string | HTMLCanvasElement | null,
+  kkInput: string | HTMLCanvasElement | null,
   onProgress?: (msg: string) => void
 ): Promise<OcrExtractionResponse> {
-  const Tesseract = await ensureTesseractLoaded();
+  const runOcr = await getOcrRunner();
 
   let ktp: KtpFields = {
     nik: '',
@@ -421,18 +523,35 @@ export async function runLocalOcrFallback(
 
   let anggota_keluarga: KkMember[] = [];
 
-  if (ktpDataUrl) {
+  if (ktpInput) {
     onProgress?.('Memproses foto KTP dengan Pure OCR...');
-    const processedKtp = await preprocessImageForOcr(ktpDataUrl);
-    const res = await Tesseract.recognize(processedKtp, 'ind+eng');
-    ktp = parseIndonesianKtpText(res.data.text || '');
+    const processedKtp = await preprocessImageForOcr(ktpInput);
+    const fullText = await runOcr(processedKtp);
+    ktp = parseIndonesianKtpText(fullText);
+
+    // If NIK wasn't read cleanly on the full card, run a targeted high-contrast pass on the NIK top band
+    if (ktp.nik.length !== 16) {
+      onProgress?.('Memperjelas pembacaan NIK KTP...');
+      const nikBand = await preprocessImageForOcr(ktpInput, {
+        threshold: true,
+        cropTopBand: true,
+      });
+      const nikText = await runOcr(nikBand);
+      const bandCandidates = extract16DigitCandidates(nikText);
+      if (bandCandidates[0]) {
+        ktp.nik = bandCandidates[0];
+        const derived = deriveFromNik(ktp.nik);
+        if (!ktp.tanggal_lahir && derived.tanggal_lahir) ktp.tanggal_lahir = derived.tanggal_lahir;
+        if (!ktp.jenis_kelamin && derived.jenis_kelamin) ktp.jenis_kelamin = derived.jenis_kelamin;
+      }
+    }
   }
 
-  if (kkDataUrl) {
+  if (kkInput) {
     onProgress?.('Memproses foto KK dengan Pure OCR...');
-    const processedKk = await preprocessImageForOcr(kkDataUrl);
-    const res = await Tesseract.recognize(processedKk, 'ind+eng');
-    const parsedKk = parseIndonesianKkText(res.data.text || '');
+    const processedKk = await preprocessImageForOcr(kkInput);
+    const fullText = await runOcr(processedKk);
+    const parsedKk = parseIndonesianKkText(fullText);
     kk = parsedKk.kk;
     anggota_keluarga = parsedKk.anggota;
   }
@@ -448,4 +567,12 @@ export async function runLocalOcrFallback(
     cross_check,
     notes: 'Hasil Pure OCR (Tesseract) — silakan periksa kembali kesesuaian NIK, Nama, dan anggota KK.',
   };
+}
+
+export async function runLocalOcrFallback(
+  ktpDataUrl: string | null,
+  kkDataUrl: string | null,
+  onProgress?: (msg: string) => void
+): Promise<OcrExtractionResponse> {
+  return runPureOcrOnInput(ktpDataUrl, kkDataUrl, onProgress);
 }
