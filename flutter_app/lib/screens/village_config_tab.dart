@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/kopdes_models.dart';
 import '../services/api_service.dart';
 import '../services/app_updater_service.dart';
+import 'in_app_google_auth_screen.dart';
 
 class VillageConfigTab extends StatefulWidget {
   final VillageInfo village;
@@ -11,6 +12,7 @@ class VillageConfigTab extends StatefulWidget {
   final KopdesApiService apiService;
   final ValueChanged<VillageInfo> onVillageUpdated;
   final ValueChanged<String> onPetugasUpdated;
+  final ValueChanged<String> onSessionUpdated;
 
   const VillageConfigTab({
     super.key,
@@ -19,6 +21,7 @@ class VillageConfigTab extends StatefulWidget {
     required this.apiService,
     required this.onVillageUpdated,
     required this.onPetugasUpdated,
+    required this.onSessionUpdated,
   });
 
   @override
@@ -173,6 +176,31 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
     }
   }
 
+  Future<void> _connectGoogleInApp() async {
+    final res = await Navigator.of(context).push<GoogleAuthResult>(
+      MaterialPageRoute(
+        builder: (_) => InAppGoogleAuthScreen(
+          baseUrl: widget.apiService.baseUrl,
+          desaSlug: widget.village.slug,
+        ),
+      ),
+    );
+    if (res != null && res.token.isNotEmpty) {
+      widget.onSessionUpdated(res.token);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            res.email.isNotEmpty
+                ? 'Akun Google terhubung (${res.email})!'
+                : 'Akun Google berhasil terhubung!',
+          ),
+        ),
+      );
+      await _loadHealth();
+    }
+  }
+
   Future<void> _openExternal(String label, String url) async {
     if (url.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -281,10 +309,7 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
                           backgroundColor: const Color(0xFFCC2331),
                           foregroundColor: Colors.white,
                         ),
-                        onPressed: () => _openExternal(
-                          'Login Google OAuth',
-                          '${widget.apiService.baseUrl}/api/auth/google/start?desa=${widget.village.slug}&returnTo=/${widget.village.slug}',
-                        ),
+                        onPressed: _connectGoogleInApp,
                         icon: const Icon(Icons.login_rounded, size: 17),
                         label: const Text('Hubungkan Google', style: TextStyle(fontSize: 12)),
                       ),

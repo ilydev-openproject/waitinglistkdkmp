@@ -5,8 +5,26 @@ import '../models/kopdes_models.dart';
 class KopdesApiService {
   static const String defaultBaseUrl = 'https://waitinglistkdkmp-eight.vercel.app';
   final String baseUrl;
+  final String sessionToken;
 
-  const KopdesApiService({this.baseUrl = defaultBaseUrl});
+  const KopdesApiService({
+    this.baseUrl = defaultBaseUrl,
+    this.sessionToken = '',
+  });
+
+  KopdesApiService copyWith({String? baseUrl, String? sessionToken}) {
+    return KopdesApiService(
+      baseUrl: baseUrl ?? this.baseUrl,
+      sessionToken: sessionToken ?? this.sessionToken,
+    );
+  }
+
+  Map<String, String> _headers({bool json = false}) {
+    return {
+      if (json) 'Content-Type': 'application/json',
+      if (sessionToken.isNotEmpty) 'x-kdkmp-session': sessionToken,
+    };
+  }
 
   Uri _uri(String path, [Map<String, String>? query]) {
     final cleanBase = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
@@ -15,7 +33,7 @@ class KopdesApiService {
 
   Future<List<VillageInfo>> fetchVillages() async {
     final res = await http
-        .get(_uri('/api/villages'))
+        .get(_uri('/api/villages'), headers: _headers())
         .timeout(const Duration(seconds: 20));
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode != 200 || body['ok'] != true) {
@@ -30,7 +48,7 @@ class KopdesApiService {
 
   Future<List<ApplicantRecord>> fetchApplicants(String desaSlug) async {
     final res = await http
-        .get(_uri('/api/applicants', {'desa': desaSlug}))
+        .get(_uri('/api/applicants', {'desa': desaSlug}), headers: _headers())
         .timeout(const Duration(seconds: 30));
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode != 200 || body['ok'] != true) {
@@ -49,12 +67,15 @@ class KopdesApiService {
     String noKk = '',
   }) async {
     final res = await http
-        .get(_uri('/api/applicants', {
-          'desa': desaSlug,
-          'mode': 'check_duplicate',
-          'nik': nik,
-          'no_kk': noKk,
-        }))
+        .get(
+          _uri('/api/applicants', {
+            'desa': desaSlug,
+            'mode': 'check_duplicate',
+            'nik': nik,
+            'no_kk': noKk,
+          }),
+          headers: _headers(),
+        )
         .timeout(const Duration(seconds: 15));
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
@@ -69,7 +90,7 @@ class KopdesApiService {
     final res = await http
         .post(
           _uri('/api/applicants'),
-          headers: {'Content-Type': 'application/json'},
+          headers: _headers(json: true),
           body: jsonEncode({
             'desa': desaSlug,
             'applicant': applicant.toJson(),
@@ -99,7 +120,7 @@ class KopdesApiService {
     final res = await http
         .patch(
           _uri('/api/applicants/$encodedCode'),
-          headers: {'Content-Type': 'application/json'},
+          headers: _headers(json: true),
           body: jsonEncode({
             'desa': desaSlug,
             if (statusAntrean != null) 'status_antrean': statusAntrean,
@@ -123,7 +144,7 @@ class KopdesApiService {
   }) async {
     final encodedCode = Uri.encodeComponent(queueCode);
     final res = await http
-        .delete(_uri('/api/applicants/$encodedCode', {'desa': desaSlug}))
+        .delete(_uri('/api/applicants/$encodedCode', {'desa': desaSlug}), headers: _headers())
         .timeout(const Duration(seconds: 20));
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode < 200 || res.statusCode >= 300 || body['ok'] != true) {
@@ -133,7 +154,7 @@ class KopdesApiService {
 
   Future<VillageInfo> fetchVillageHealth(String desaSlug) async {
     final res = await http
-        .get(_uri('/api/health', {'desa': desaSlug}))
+        .get(_uri('/api/health', {'desa': desaSlug}), headers: _headers())
         .timeout(const Duration(seconds: 20));
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode != 200 || body['ok'] != true) {
@@ -159,7 +180,7 @@ class KopdesApiService {
     final res = await http
         .patch(
           _uri('/api/villages/$desaSlug'),
-          headers: {'Content-Type': 'application/json'},
+          headers: _headers(json: true),
           body: jsonEncode({
             if (kopdesName != null) 'kopdes_name': kopdesName,
             if (kecamatan != null) 'kecamatan': kecamatan,
@@ -186,7 +207,7 @@ class KopdesApiService {
 
   Future<Map<String, dynamic>> provisionVillage(String desaSlug) async {
     final res = await http
-        .post(_uri('/api/villages/$desaSlug/provision'))
+        .post(_uri('/api/villages/$desaSlug/provision'), headers: _headers())
         .timeout(const Duration(seconds: 40));
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode < 200 || res.statusCode >= 300 || body['ok'] != true) {
@@ -203,7 +224,7 @@ class KopdesApiService {
     final res = await http
         .post(
           _uri('/api/ocr'),
-          headers: {'Content-Type': 'application/json'},
+          headers: _headers(json: true),
           body: jsonEncode({
             'desa': desaSlug,
             if (ktpBase64 != null && ktpBase64.isNotEmpty) 'ktp_image': ktpBase64,

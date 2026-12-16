@@ -25,6 +25,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
   int _tabIndex = 0;
   late VillageInfo _village;
   late String _petugasName;
+  late KopdesApiService _apiService;
   List<ApplicantRecord> _items = [];
   bool _loading = true;
   String _error = '';
@@ -34,6 +35,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
     super.initState();
     _village = widget.village;
     _petugasName = widget.petugasName;
+    _apiService = widget.apiService;
     _loadApplicants();
   }
 
@@ -43,7 +45,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
       _error = '';
     });
     try {
-      final list = await widget.apiService.fetchApplicants(_village.slug);
+      final list = await _apiService.fetchApplicants(_village.slug);
       if (!mounted) return;
       setState(() {
         _items = list;
@@ -114,7 +116,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
         children: [
           QueuePickupTab(
             village: _village,
-            apiService: widget.apiService,
+            apiService: _apiService,
             items: _items,
             loading: _loading,
             error: _error,
@@ -123,7 +125,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
           ApplicantInputTab(
             village: _village,
             petugasName: _petugasName,
-            apiService: widget.apiService,
+            apiService: _apiService,
             onSaved: () async {
               await _loadApplicants();
               if (mounted) setState(() => _tabIndex = 0);
@@ -132,12 +134,17 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
           VillageConfigTab(
             village: _village,
             petugasName: _petugasName,
-            apiService: widget.apiService,
+            apiService: _apiService,
             onVillageUpdated: (updated) {
               setState(() => _village = updated);
             },
             onPetugasUpdated: (name) {
               setState(() => _petugasName = name);
+            },
+            onSessionUpdated: (token) {
+              setState(() {
+                _apiService = _apiService.copyWith(sessionToken: token);
+              });
             },
           ),
         ],

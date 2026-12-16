@@ -3,14 +3,13 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 const APP_RELEASE_INFO = {
-  version: '1.1.0',
-  build_number: 2,
+  version: '1.2.0',
+  build_number: 3,
   apk_path: '/downloads/kopdes-lpg.apk',
   changelog: [
-    'UI/UX Mobile modern dengan tab Konfigurasi desa',
-    'Tap NFC e-KTP untuk pengambilan gas instan',
-    'Scan KTP & KK cepat dengan Google ML Kit OCR offline',
-    'Popup auto-download update langsung dari aplikasi',
+    'Login Hubungkan Google langsung di dalam aplikasi (tanpa keluar ke Chrome)',
+    'Menu Konfigurasi lengkap di mobile (Buat Sheet & Drive, GAS, Auth)',
+    'UI/UX Mobile modern + Tap NFC e-KTP + ML Kit OCR',
   ],
   force_update: false,
 };

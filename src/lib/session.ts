@@ -1,4 +1,4 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { signPayload, verifySignature } from './crypto';
 
 export const SESSION_COOKIE_NAME = 'kdkmp_session';
@@ -48,7 +48,21 @@ export function decodeSessionToken(token?: string | null): AuthSession | null {
 
 export async function getServerSession(): Promise<AuthSession | null> {
   const store = await cookies();
-  return decodeSessionToken(store.get(SESSION_COOKIE_NAME)?.value);
+  const cookieToken = store.get(SESSION_COOKIE_NAME)?.value;
+  if (cookieToken) {
+    const decoded = decodeSessionToken(cookieToken);
+    if (decoded) return decoded;
+  }
+  const hdrs = await headers();
+  const headerToken = hdrs.get('x-kdkmp-session')?.trim();
+  if (headerToken) {
+    return decodeSessionToken(headerToken);
+  }
+  const authHeader = hdrs.get('authorization')?.trim() || '';
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    return decodeSessionToken(authHeader.slice(7).trim());
+  }
+  return null;
 }
 
 export function buildCookieOptions(maxAge = SESSION_MAX_AGE_SEC) {

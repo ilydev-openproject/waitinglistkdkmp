@@ -24,6 +24,8 @@ class _VillageSelectorScreenState extends State<VillageSelectorScreen> {
   bool _loading = true;
   String _error = '';
 
+  String _sessionToken = '';
+
   @override
   void initState() {
     super.initState();
@@ -43,6 +45,7 @@ class _VillageSelectorScreenState extends State<VillageSelectorScreen> {
     _petugasController.text = prefs.getString('kopdes_petugas') ?? '';
     _serverUrlController.text =
         prefs.getString('kopdes_server_url') ?? KopdesApiService.defaultBaseUrl;
+    _sessionToken = prefs.getString('kopdes_session_token') ?? '';
     await _loadVillages();
     if (mounted) {
       AppUpdaterService.checkAndPromptIfAvailable(
@@ -58,7 +61,10 @@ class _VillageSelectorScreenState extends State<VillageSelectorScreen> {
       _error = '';
     });
     try {
-      final api = KopdesApiService(baseUrl: _serverUrlController.text.trim());
+      final api = KopdesApiService(
+        baseUrl: _serverUrlController.text.trim(),
+        sessionToken: _sessionToken,
+      );
       final list = await api.fetchVillages();
       if (!mounted) return;
       setState(() {
@@ -93,7 +99,10 @@ class _VillageSelectorScreenState extends State<VillageSelectorScreen> {
         builder: (_) => VillageWorkspaceScreen(
           village: village,
           petugasName: _petugasController.text.trim(),
-          apiService: KopdesApiService(baseUrl: _serverUrlController.text.trim()),
+          apiService: KopdesApiService(
+            baseUrl: _serverUrlController.text.trim(),
+            sessionToken: _sessionToken,
+          ),
         ),
       ),
     );

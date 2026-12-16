@@ -32,8 +32,8 @@ class AppUpdateInfo {
 }
 
 class AppUpdaterService {
-  static const String currentVersion = '1.1.0';
-  static const int currentBuildNumber = 2;
+  static const String currentVersion = '1.2.0';
+  static const int currentBuildNumber = 3;
   static const MethodChannel _channel = MethodChannel('id.kopdes.merahputih/updater');
 
   static Future<void> openExternalUrl(String url) async {
