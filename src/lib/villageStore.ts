@@ -31,6 +31,8 @@ export interface StoredVillageRecord {
   gemini_model: string;
   gas_webapp_url: string;
   gas_secret_token: string;
+  login_username: string;
+  login_password_hash: string;
   updated_at: string;
 }
 
@@ -124,8 +126,16 @@ async function ensureSchema() {
           gemini_model TEXT NOT NULL DEFAULT '',
           gas_webapp_url TEXT NOT NULL DEFAULT '',
           gas_secret_token TEXT NOT NULL DEFAULT '',
+          login_username TEXT NOT NULL DEFAULT '',
+          login_password_hash TEXT NOT NULL DEFAULT '',
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
+      `;
+      await sql`
+        ALTER TABLE kopdes_villages ADD COLUMN IF NOT EXISTS login_username TEXT NOT NULL DEFAULT ''
+      `;
+      await sql`
+        ALTER TABLE kopdes_villages ADD COLUMN IF NOT EXISTS login_password_hash TEXT NOT NULL DEFAULT ''
       `;
     })().catch((err) => {
       schemaReadyPromise = null;
@@ -156,6 +166,8 @@ function mapVillageRow(row: Record<string, unknown>): StoredVillageRecord {
     gemini_model: String(row.gemini_model || ''),
     gas_webapp_url: String(row.gas_webapp_url || ''),
     gas_secret_token: String(row.gas_secret_token || ''),
+    login_username: String(row.login_username || ''),
+    login_password_hash: String(row.login_password_hash || ''),
     updated_at: String(row.updated_at || ''),
   };
 }
@@ -311,6 +323,8 @@ export async function upsertStoredVillage(
     gemini_model: patch.gemini_model ?? existing?.gemini_model ?? '',
     gas_webapp_url: patch.gas_webapp_url ?? existing?.gas_webapp_url ?? '',
     gas_secret_token: patch.gas_secret_token ?? existing?.gas_secret_token ?? '',
+    login_username: patch.login_username ?? existing?.login_username ?? '',
+    login_password_hash: patch.login_password_hash ?? existing?.login_password_hash ?? '',
     updated_at: new Date().toISOString(),
   };
 
@@ -337,14 +351,15 @@ export async function upsertStoredVillage(
       locked, auth_required, owner_email, allowed_emails,
       encrypted_refresh_token, spreadsheet_id, spreadsheet_url,
       drive_folder_id, drive_folder_url, encrypted_gemini_key,
-      gemini_model, gas_webapp_url, gas_secret_token, updated_at
+      gemini_model, gas_webapp_url, gas_secret_token, login_username, login_password_hash, updated_at
     ) VALUES (
       ${merged.slug}, ${merged.kopdes_name}, ${merged.desa}, ${merged.kecamatan},
       ${merged.kabupaten}, ${merged.provinsi}, ${merged.locked}, ${merged.auth_required},
       ${merged.owner_email}, ${merged.allowed_emails}, ${encRefresh},
       ${merged.spreadsheet_id}, ${merged.spreadsheet_url}, ${merged.drive_folder_id},
       ${merged.drive_folder_url}, ${encGemini}, ${merged.gemini_model},
-      ${merged.gas_webapp_url}, ${merged.gas_secret_token}, NOW()
+      ${merged.gas_webapp_url}, ${merged.gas_secret_token}, ${merged.login_username},
+      ${merged.login_password_hash}, NOW()
     )
     ON CONFLICT (slug) DO UPDATE SET
       kopdes_name = EXCLUDED.kopdes_name,
@@ -365,6 +380,8 @@ export async function upsertStoredVillage(
       gemini_model = EXCLUDED.gemini_model,
       gas_webapp_url = EXCLUDED.gas_webapp_url,
       gas_secret_token = EXCLUDED.gas_secret_token,
+      login_username = EXCLUDED.login_username,
+      login_password_hash = EXCLUDED.login_password_hash,
       updated_at = NOW()
   `;
 

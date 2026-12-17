@@ -15,6 +15,8 @@ class VillageInfo {
   final String spreadsheetUrl;
   final String driveFolderUrl;
   final String ownerEmail;
+  final String loginUsername;
+  final bool loginConfigured;
 
   const VillageInfo({
     required this.slug,
@@ -33,6 +35,8 @@ class VillageInfo {
     this.spreadsheetUrl = '',
     this.driveFolderUrl = '',
     this.ownerEmail = '',
+    this.loginUsername = '',
+    this.loginConfigured = false,
   });
 
   factory VillageInfo.fromJson(Map<String, dynamic> json) {
@@ -54,6 +58,8 @@ class VillageInfo {
       spreadsheetUrl: (json['spreadsheet_url'] ?? '').toString(),
       driveFolderUrl: (json['drive_folder_url'] ?? '').toString(),
       ownerEmail: (json['owner_email'] ?? '').toString(),
+      loginUsername: (json['login_username'] ?? '').toString(),
+      loginConfigured: json['login_configured'] == true,
     );
   }
 }

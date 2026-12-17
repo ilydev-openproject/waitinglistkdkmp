@@ -74,6 +74,8 @@ export function SetupGuidePanel({
   );
   const [authRequired, setAuthRequired] = useState(Boolean(health.auth_required));
   const [allowedEmails, setAllowedEmails] = useState(health.allowed_emails || '');
+  const [loginUsername, setLoginUsername] = useState(health.login_username || '');
+  const [loginPassword, setLoginPassword] = useState('');
   const [locked, setLocked] = useState(Boolean(health.locked));
 
   const handleCopyScript = async () => {
@@ -135,6 +137,8 @@ export function SetupGuidePanel({
           gemini_model: geminiModel,
           auth_required: authRequired,
           allowed_emails: allowedEmails,
+          login_username: loginUsername,
+          login_password: loginPassword.trim() || undefined,
           locked,
         }),
       });
@@ -143,6 +147,7 @@ export function SetupGuidePanel({
         throw new Error(data?.error || 'Gagal menyimpan konfigurasi desa.');
       }
       setGeminiApiKey('');
+      setLoginPassword('');
       setActionMsg({ ok: true, text: 'Konfigurasi desa berhasil disimpan.' });
       if (data.health) onHealthUpdated?.(data.health);
     } catch (err) {
@@ -508,6 +513,49 @@ export function SetupGuidePanel({
               />
             </div>
           )}
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-extrabold text-[#141416]">
+                Akun Login Aplikasi Mobile (Multi-Device)
+              </p>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                  health.login_configured
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : 'bg-zinc-200 text-zinc-600'
+                }`}
+              >
+                {health.login_configured ? 'Aktif' : 'Belum Diatur'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-zinc-500">
+                  Username Login Desa
+                </label>
+                <input
+                  type="text"
+                  value={loginUsername}
+                  onChange={(e) => setLoginUsername(e.target.value)}
+                  placeholder={`contoh: ${desaSlug}`}
+                  className="kdkmp-field text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-zinc-500">
+                  Password Baru {health.login_configured ? '(kosongkan jika tetap)' : ''}
+                </label>
+                <input
+                  type="password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  placeholder="Minimal 4 karakter"
+                  className="kdkmp-field text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
           <label className="flex cursor-pointer items-center gap-2.5 text-xs font-bold text-[#CC2331]">
             <input
               type="checkbox"

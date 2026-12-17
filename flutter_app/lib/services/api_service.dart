@@ -31,6 +31,33 @@ class KopdesApiService {
     return Uri.parse('$cleanBase$path').replace(queryParameters: query);
   }
 
+  Future<({String token, String username, VillageInfo village})> loginVillage({
+    String? desaSlug,
+    required String username,
+    required String password,
+  }) async {
+    final res = await http
+        .post(
+          _uri('/api/auth/village-login'),
+          headers: _headers(json: true),
+          body: jsonEncode({
+            if (desaSlug != null && desaSlug.isNotEmpty) 'desa': desaSlug,
+            'username': username.trim(),
+            'password': password.trim(),
+          }),
+        )
+        .timeout(const Duration(seconds: 20));
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode < 200 || res.statusCode >= 300 || body['ok'] != true) {
+      throw Exception(body['error'] ?? 'Username atau password salah.');
+    }
+    return (
+      token: (body['token'] ?? '').toString(),
+      username: (body['username'] ?? username).toString(),
+      village: VillageInfo.fromJson(body['village'] as Map<String, dynamic>),
+    );
+  }
+
   Future<List<VillageInfo>> fetchVillages() async {
     final res = await http
         .get(_uri('/api/villages'), headers: _headers())
@@ -176,6 +203,8 @@ class KopdesApiService {
     String? geminiApiKey,
     String? gasWebappUrl,
     String? gasSecretToken,
+    String? loginUsername,
+    String? loginPassword,
   }) async {
     final res = await http
         .patch(
@@ -194,6 +223,9 @@ class KopdesApiService {
               'gemini_api_key': geminiApiKey.trim(),
             if (gasWebappUrl != null) 'gas_webapp_url': gasWebappUrl,
             if (gasSecretToken != null) 'gas_secret_token': gasSecretToken,
+            if (loginUsername != null) 'login_username': loginUsername.trim(),
+            if (loginPassword != null && loginPassword.trim().isNotEmpty)
+              'login_password': loginPassword.trim(),
           }),
         )
         .timeout(const Duration(seconds: 20));

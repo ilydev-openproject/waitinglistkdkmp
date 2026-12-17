@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { hashPassword } from '@/lib/crypto';
 import { getServerSession } from '@/lib/session';
 import { cleanText, upperText } from '@/lib/validators';
 import { upsertStoredVillage } from '@/lib/villageStore';
@@ -63,6 +64,16 @@ export async function PATCH(
         typeof body.gas_secret_token === 'string'
           ? cleanText(body.gas_secret_token)
           : village.gasSecretToken,
+      login_username:
+        typeof body.login_username === 'string'
+          ? cleanText(body.login_username).toLowerCase().replace(/\s+/g, '')
+          : village.loginUsername,
+      login_password_hash:
+        body.clear_login_credentials === true
+          ? ''
+          : typeof body.login_password === 'string' && body.login_password.trim()
+            ? hashPassword(body.login_password)
+            : village.loginPasswordHash,
       owner_email: village.ownerEmail || session?.email || '',
       refresh_token: village.refreshToken,
       spreadsheet_id: village.spreadsheetId,

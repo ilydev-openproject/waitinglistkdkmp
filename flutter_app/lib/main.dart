@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'screens/village_selector_screen.dart';
+import 'screens/village_login_screen.dart';
+import 'screens/village_workspace_screen.dart';
 import 'services/api_service.dart';
 import 'services/app_updater_service.dart';
 
@@ -141,7 +142,78 @@ class _KopdesLpgAppState extends State<KopdesLpgApp> with WidgetsBindingObserver
           }),
         ),
       ),
-      home: const VillageSelectorScreen(),
+      home: const _AuthGateScreen(),
+    );
+  }
+}
+
+class _AuthGateScreen extends StatefulWidget {
+  const _AuthGateScreen();
+
+  @override
+  State<_AuthGateScreen> createState() => _AuthGateScreenState();
+}
+
+class _AuthGateScreenState extends State<_AuthGateScreen> {
+  @override
+  void initState() {
+    super.initState();
+    _resolveSession();
+  }
+
+  Future<void> _resolveSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedDesa = prefs.getString('kopdes_logged_in_desa') ?? '';
+      final token = prefs.getString('kopdes_session_token') ?? '';
+      final baseUrl = prefs.getString('kopdes_server_url') ?? KopdesApiService.defaultBaseUrl;
+      final petugas = prefs.getString('kopdes_petugas') ??
+          prefs.getString('kopdes_logged_in_username') ??
+          '';
+
+      if (savedDesa.isNotEmpty && token.isNotEmpty) {
+        final api = KopdesApiService(baseUrl: baseUrl, sessionToken: token);
+        final village = await api.fetchVillageHealth(savedDesa);
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => VillageWorkspaceScreen(
+              village: village,
+              petugasName: petugas,
+              apiService: api,
+            ),
+          ),
+        );
+        return;
+      }
+    } catch (_) {
+      // fall through to login screen
+    }
+
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => const VillageLoginScreen()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFFAF9FB),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Image.asset('assets/images/logo-kdkmp.png', width: 64, height: 64),
+            const SizedBox(height: 16),
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.4),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

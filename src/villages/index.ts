@@ -58,6 +58,8 @@ export interface ResolvedVillageConfig {
   geminiModel: string;
   gasWebappUrl: string;
   gasSecretToken: string;
+  loginUsername: string;
+  loginPasswordHash: string;
   envKeys: VillageEnvKeys;
 }
 
@@ -119,6 +121,8 @@ function mergeVillageConfig(
     geminiModel: stored?.gemini_model || envGeminiModel,
     gasWebappUrl: stored?.gas_webapp_url || envGasUrl,
     gasSecretToken: stored?.gas_secret_token || envGasToken,
+    loginUsername: stored?.login_username || '',
+    loginPasswordHash: stored?.login_password_hash || '',
     envKeys,
   };
 }
@@ -171,6 +175,7 @@ export function canUserAccessVillage(
   if (!village.authRequired) return true;
   const clean = String(userEmail || '').trim().toLowerCase();
   if (!clean) return false;
+  if (clean === `operator:${village.slug}`) return true;
   if (village.ownerEmail && clean === village.ownerEmail.toLowerCase()) return true;
   const allowed = village.allowedEmails
     .split(/[\s,;]+/)
@@ -183,9 +188,10 @@ export function isVillageAdmin(
   village: ResolvedVillageConfig,
   userEmail?: string | null
 ): boolean {
-  if (!village.ownerEmail) return false;
   const clean = String(userEmail || '').trim().toLowerCase();
-  return Boolean(clean && clean === village.ownerEmail.toLowerCase());
+  if (!clean) return false;
+  if (clean === `operator:${village.slug}`) return true;
+  return Boolean(village.ownerEmail && clean === village.ownerEmail.toLowerCase());
 }
 
 export function canClaimVillage(
@@ -193,6 +199,7 @@ export function canClaimVillage(
   userEmail?: string | null
 ): boolean {
   const clean = String(userEmail || '').trim().toLowerCase();
+  if (clean === `operator:${village.slug}`) return true;
   return Boolean(clean && (!village.ownerEmail || clean === village.ownerEmail.toLowerCase()));
 }
 
@@ -231,6 +238,8 @@ export function buildVillageHealth(
     drive_folder_url: isVillageAdmin(village, session?.email) ? village.driveFolderUrl : '',
     auth_required: village.authRequired,
     allowed_emails: isVillageAdmin(village, session?.email) ? village.allowedEmails : '',
+    login_username: village.loginUsername,
+    login_configured: Boolean(village.loginUsername && village.loginPasswordHash),
     access_denied: village.authRequired && !canUserAccessVillage(village, session?.email),
     can_manage: canClaimVillage(village, session?.email),
     env_keys: {

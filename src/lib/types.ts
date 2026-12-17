@@ -149,6 +149,8 @@ export interface HealthStatus {
   drive_folder_url?: string;
   auth_required?: boolean;
   allowed_emails?: string;
+  login_username?: string;
+  login_configured?: boolean;
   access_denied?: boolean;
   can_manage?: boolean;
   env_keys?: {

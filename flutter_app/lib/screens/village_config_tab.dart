@@ -5,6 +5,7 @@ import '../models/kopdes_models.dart';
 import '../services/api_service.dart';
 import '../services/app_updater_service.dart';
 import 'in_app_google_auth_screen.dart';
+import 'village_login_screen.dart';
 
 class VillageConfigTab extends StatefulWidget {
   final VillageInfo village;
@@ -42,6 +43,8 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
   final TextEditingController _gasUrlCtrl = TextEditingController();
   final TextEditingController _gasTokenCtrl = TextEditingController();
   final TextEditingController _allowedEmailsCtrl = TextEditingController();
+  late final TextEditingController _loginUsernameCtrl;
+  final TextEditingController _loginPasswordCtrl = TextEditingController();
   late final TextEditingController _petugasCtrl;
   late final TextEditingController _serverUrlCtrl;
   late bool _locked;
@@ -61,6 +64,7 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
           ? widget.village.geminiModel
           : 'gemini-3.5-flash-lite',
     );
+    _loginUsernameCtrl = TextEditingController(text: widget.village.loginUsername);
     _petugasCtrl = TextEditingController(text: widget.petugasName);
     _serverUrlCtrl = TextEditingController(text: widget.apiService.baseUrl);
     _loadHealth();
@@ -76,6 +80,8 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
     _gasUrlCtrl.dispose();
     _gasTokenCtrl.dispose();
     _allowedEmailsCtrl.dispose();
+    _loginUsernameCtrl.dispose();
+    _loginPasswordCtrl.dispose();
     _petugasCtrl.dispose();
     _serverUrlCtrl.dispose();
     super.dispose();
@@ -95,6 +101,9 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
         _kabupatenCtrl.text = latest.kabupaten;
         if (latest.geminiModel.isNotEmpty) {
           _geminiModelCtrl.text = latest.geminiModel;
+        }
+        if (latest.loginUsername.isNotEmpty) {
+          _loginUsernameCtrl.text = latest.loginUsername;
         }
         _loading = false;
       });
@@ -122,9 +131,12 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
         gasWebappUrl: _gasUrlCtrl.text.trim().isNotEmpty ? _gasUrlCtrl.text.trim() : null,
         gasSecretToken:
             _gasTokenCtrl.text.trim().isNotEmpty ? _gasTokenCtrl.text.trim() : null,
+        loginUsername: _loginUsernameCtrl.text.trim(),
+        loginPassword: _loginPasswordCtrl.text.trim(),
       );
       if (!mounted) return;
       _geminiKeyCtrl.clear();
+      _loginPasswordCtrl.clear();
       if (updated != null) {
         setState(() => _health = updated);
         widget.onVillageUpdated(updated);
@@ -140,6 +152,17 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _logout() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('kopdes_logged_in_desa');
+    await prefs.remove('kopdes_session_token');
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const VillageLoginScreen()),
+      (route) => false,
+    );
   }
 
   Future<void> _saveLocalAppPrefs() async {
@@ -430,6 +453,44 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
                     hintText: 'Pisahkan dengan koma',
                   ),
                 ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8F9FB),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFE5E7EB)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Akun Login Desa (Multi-Device)',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _loginUsernameCtrl,
+                        decoration: InputDecoration(
+                          labelText: 'Username Login Desa',
+                          hintText: 'Contoh: ${widget.village.slug}',
+                          fillColor: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _loginPasswordCtrl,
+                        obscureText: true,
+                        decoration: InputDecoration(
+                          labelText: _health.loginConfigured
+                              ? 'Password Baru (kosongkan jika tetap)'
+                              : 'Buat Password Login Desa',
+                          fillColor: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 6),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -523,6 +584,19 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
                     label: const Text(
                       'Cek Update Aplikasi (v${AppUpdaterService.currentVersion})',
                     ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red.shade700,
+                      side: BorderSide(color: Colors.red.shade200),
+                    ),
+                    onPressed: _logout,
+                    icon: const Icon(Icons.logout_rounded, size: 18),
+                    label: const Text('Keluar / Ganti Akun Desa'),
                   ),
                 ),
               ],
