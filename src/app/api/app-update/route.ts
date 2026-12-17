@@ -3,12 +3,12 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 const APP_RELEASE_INFO = {
-  version: '1.7.0',
-  build_number: 11,
+  version: '1.8.0',
+  build_number: 12,
   apk_path: '/downloads/kopdes-lpg.apk',
   changelog: [
-    'Tampilan baru terinspirasi Gojek Super-App dengan warna khas Kopdes Merah Putih',
-    'Search bar kapsul, kartu ringkasan melayang dengan tombol cepat Input/Sync/Setup, serta grid filter squircle 4 kolom',
+    'Redesign Bento Hero & Floating Pill Dock modern yang bersih, cepat dipahami tanpa banyak teks',
+    'Kartu antrean visual dengan strip status, ring Desil, dan aksi 1-tap',
   ],
   force_update: false,
 };

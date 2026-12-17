@@ -350,7 +350,7 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 36),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 100),
       children: [
         // Visual 2-Card Camera Scanner Row (Tap directly to scan)
         Row(
