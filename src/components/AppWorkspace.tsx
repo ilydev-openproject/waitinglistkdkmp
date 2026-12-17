@@ -409,7 +409,7 @@ export function AppWorkspace({
                   className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#CC2331] px-4 py-3 text-xs font-extrabold text-white shadow-md transition hover:bg-[#b51c29]"
                 >
                   <Download className="h-4 w-4" />
-                  <span>Download APK Android (v1.6.0)</span>
+                  <span>Download APK Android (v1.7.0)</span>
                 </a>
                 <button
                   type="button"

@@ -10,6 +10,7 @@ class QueuePickupTab extends StatefulWidget {
   final String error;
   final Future<void> Function() onRefresh;
   final VoidCallback onGoInput;
+  final VoidCallback onGoConfig;
 
   const QueuePickupTab({
     super.key,
@@ -20,6 +21,7 @@ class QueuePickupTab extends StatefulWidget {
     required this.error,
     required this.onRefresh,
     required this.onGoInput,
+    required this.onGoConfig,
   });
 
   @override
@@ -31,14 +33,6 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
   String _statusFilter = 'SEMUA';
   String _searchQuery = '';
   bool _busyAction = false;
-
-  static const _statusFilters = [
-    ('SEMUA', 'Semua', Icons.apps_rounded),
-    ('MENUNGGU', 'Tunggu', Icons.schedule_rounded),
-    ('TERVERIFIKASI', 'Verif', Icons.verified_rounded),
-    ('SUDAH AMBIL', 'Ambil', Icons.check_circle_rounded),
-    ('DITOLAK', 'Tolak', Icons.cancel_rounded),
-  ];
 
   @override
   void dispose() {
@@ -226,218 +220,443 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
     final list = _filteredItems;
     final total = widget.items.length;
     final waiting = _countForStatus('MENUNGGU');
+    final verified = _countForStatus('TERVERIFIKASI');
     final picked = _countForStatus('SUDAH AMBIL');
     final ratio = total > 0 ? picked / total : 0.0;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      floatingActionButton: FloatingActionButton(
-        backgroundColor: const Color(0xFFCC2331),
-        foregroundColor: Colors.white,
-        elevation: 4,
-        onPressed: widget.onGoInput,
-        child: const Icon(Icons.person_add_alt_1_rounded, size: 24),
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Column(
-              children: [
-                // Compact Visual Progress Hero Card (High Information, Low Text)
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF18181B), Color(0xFF27272A)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(22),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.14),
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
-                  ),
-                  child: Row(
+    return RefreshIndicator(
+      onRefresh: widget.onRefresh,
+      child: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 1. Gojek-style Search Pill + Circular Avatar Button
+                  Row(
                     children: [
-                      SizedBox(
-                        width: 56,
-                        height: 56,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            CircularProgressIndicator(
-                              value: ratio,
-                              strokeWidth: 6,
-                              backgroundColor: Colors.white.withValues(alpha: 0.12),
-                              valueColor: const AlwaysStoppedAnimation(Color(0xFF34D399)),
-                            ),
-                            Text(
-                              '${(ratio * 100).round()}%',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 16),
                       Expanded(
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceAround,
-                          children: [
-                            _MiniMetric(value: '$total', icon: Icons.groups_rounded, color: Colors.white),
-                            _MiniMetric(
-                              value: '$waiting',
-                              icon: Icons.schedule_rounded,
-                              color: const Color(0xFFFBBF24),
+                        child: Container(
+                          height: 46,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: const Color(0xFFE5E7EB)),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.03),
+                                blurRadius: 8,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: TextField(
+                            controller: _searchController,
+                            onChanged: (v) => setState(() => _searchQuery = v),
+                            decoration: InputDecoration(
+                              hintText: 'Cari warga, NIK, KK...',
+                              hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF9CA3AF)),
+                              prefixIcon: const Icon(Icons.search_rounded, size: 20, color: Color(0xFF6B7280)),
+                              suffixIcon: _searchQuery.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.close, size: 18),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        setState(() => _searchQuery = '');
+                                      },
+                                    )
+                                  : null,
+                              filled: false,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(vertical: 12),
                             ),
-                            _MiniMetric(
-                              value: '$picked',
-                              icon: Icons.check_circle_rounded,
-                              color: const Color(0xFF34D399),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                // Search Bar
-                TextField(
-                  controller: _searchController,
-                  onChanged: (v) => setState(() => _searchQuery = v),
-                  decoration: InputDecoration(
-                    hintText: 'Cari nama, NIK, KK...',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    fillColor: Colors.white,
-                    suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.close),
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                          )
-                        : null,
-                  ),
-                ),
-                const SizedBox(height: 8),
-
-                // Icon-first Filter Pills
-                SizedBox(
-                  height: 38,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: _statusFilters.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 6),
-                    itemBuilder: (_, idx) {
-                      final (key, label, icon) = _statusFilters[idx];
-                      final count = _countForStatus(key);
-                      final selected = _statusFilter == key;
-                      return ChoiceChip(
-                        showCheckmark: false,
-                        avatar: Icon(
-                          icon,
-                          size: 14,
-                          color: selected ? Colors.white : const Color(0xFF6B7280),
-                        ),
-                        label: Text(
-                          '$label $count',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: selected ? Colors.white : const Color(0xFF374151),
                           ),
                         ),
-                        selected: selected,
-                        backgroundColor: Colors.white,
-                        selectedColor: const Color(0xFFCC2331),
-                        side: BorderSide(
-                          color: selected ? const Color(0xFFCC2331) : const Color(0xFFE5E7EB),
+                      ),
+                      const SizedBox(width: 10),
+                      InkWell(
+                        onTap: widget.onGoConfig,
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          width: 46,
+                          height: 46,
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: const Color(0xFFE5E7EB)),
+                          ),
+                          child: Image.asset('assets/images/logo-kdkmp.png', fit: BoxFit.contain),
                         ),
-                        onSelected: (_) => setState(() => _statusFilter = key),
-                      );
-                    },
+                      ),
+                    ],
                   ),
-                ),
-              ],
-            ),
-          ),
-          if (_busyAction) const LinearProgressIndicator(minHeight: 2),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: widget.onRefresh,
-              child: widget.loading && widget.items.isEmpty
-                  ? const Center(child: CircularProgressIndicator())
-                  : widget.error.isNotEmpty && widget.items.isEmpty
-                      ? ListView(
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Text(widget.error, textAlign: TextAlign.center),
+                  const SizedBox(height: 14),
+
+                  // 2. GoPay-style Floating Wallet/Summary Card (Kopdes Merah Putih palette)
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFCC2331), Color(0xFF9E1622)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(22),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFFCC2331).withValues(alpha: 0.28),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        // Left White Mini-Card (like GoPay Balance Card)
+                        Expanded(
+                          flex: 5,
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
                             ),
-                          ],
-                        )
-                      : list.isEmpty
-                          ? ListView(
-                              children: const [
-                                Padding(
-                                  padding: EdgeInsets.all(40),
-                                  child: Icon(Icons.inbox_outlined, size: 42, color: Colors.black26),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: widget.village.sheetConfigured
+                                            ? const Color(0xFF16A34A)
+                                            : const Color(0xFFD97706),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      widget.village.desa,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF6B7280),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  '$picked / $total',
+                                  style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w900,
+                                    color: Color(0xFF111827),
+                                    letterSpacing: -0.4,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: LinearProgressIndicator(
+                                    value: ratio,
+                                    minHeight: 5,
+                                    backgroundColor: const Color(0xFFF3F4F6),
+                                    valueColor: const AlwaysStoppedAnimation(Color(0xFF16A34A)),
+                                  ),
                                 ),
                               ],
-                            )
-                          : ListView.builder(
-                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 90),
-                              itemCount: list.length,
-                              itemBuilder: (_, idx) {
-                                final item = list[idx];
-                                return _VisualApplicantCard(
-                                  item: item,
-                                  busy: _busyAction,
-                                  onTap: () => _openDetailSheet(item),
-                                  onTogglePickup: () => item.statusAntrean == 'SUDAH AMBIL'
-                                      ? _updateStatus(item, 'MENUNGGU')
-                                      : _updateStatus(item, 'SUDAH AMBIL', addPickupToday: true),
-                                );
-                              },
                             ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+
+                        // Right 3 Quick Action Circular Buttons (like Gojek Bayar / TopUp / Eksplor)
+                        Expanded(
+                          flex: 6,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                            children: [
+                              _HeroQuickBtn(
+                                icon: Icons.add_rounded,
+                                label: 'Input',
+                                onTap: widget.onGoInput,
+                              ),
+                              _HeroQuickBtn(
+                                icon: Icons.sync_rounded,
+                                label: 'Sync',
+                                onTap: () => widget.onRefresh(),
+                              ),
+                              _HeroQuickBtn(
+                                icon: Icons.tune_rounded,
+                                label: 'Setup',
+                                onTap: widget.onGoConfig,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // 3. Gojek-style 4-Column Squircle Status Filter Tiles
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _SquircleServiceTile(
+                          icon: Icons.apps_rounded,
+                          label: 'Semua',
+                          count: total,
+                          selected: _statusFilter == 'SEMUA',
+                          tint: const Color(0xFF141416),
+                          bg: const Color(0xFFF3F4F6),
+                          onTap: () => setState(() => _statusFilter = 'SEMUA'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _SquircleServiceTile(
+                          icon: Icons.schedule_rounded,
+                          label: 'Tunggu',
+                          count: waiting,
+                          selected: _statusFilter == 'MENUNGGU',
+                          tint: const Color(0xFFD97706),
+                          bg: const Color(0xFFFFF4E5),
+                          onTap: () => setState(() => _statusFilter = 'MENUNGGU'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _SquircleServiceTile(
+                          icon: Icons.verified_rounded,
+                          label: 'Verif',
+                          count: verified,
+                          selected: _statusFilter == 'TERVERIFIKASI',
+                          tint: const Color(0xFF2563EB),
+                          bg: const Color(0xFFEFF6FF),
+                          onTap: () => setState(() => _statusFilter = 'TERVERIFIKASI'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _SquircleServiceTile(
+                          icon: Icons.check_circle_rounded,
+                          label: 'Ambil',
+                          count: picked,
+                          selected: _statusFilter == 'SUDAH AMBIL',
+                          tint: const Color(0xFF16A34A),
+                          bg: const Color(0xFFEAFBF0),
+                          onTap: () => setState(() => _statusFilter = 'SUDAH AMBIL'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+
+                  // 4. Compact XP-style Village Progress Pill
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFECEEF2)),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFFFF1F2),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.local_fire_department_rounded,
+                              size: 16, color: Color(0xFFCC2331)),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            '${(ratio * 100).round()}% selesai • $waiting menunggu',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF111827),
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: Colors.grey.shade400,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
+
+          if (_busyAction)
+            const SliverToBoxAdapter(child: LinearProgressIndicator(minHeight: 2)),
+
+          if (widget.loading && widget.items.isEmpty)
+            const SliverFillRemaining(child: Center(child: CircularProgressIndicator()))
+          else if (widget.error.isNotEmpty && widget.items.isEmpty)
+            SliverFillRemaining(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(widget.error, textAlign: TextAlign.center),
+                ),
+              ),
+            )
+          else if (list.isEmpty)
+            const SliverFillRemaining(
+              child: Center(
+                child: Icon(Icons.inbox_outlined, size: 42, color: Colors.black26),
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+              sliver: SliverList.builder(
+                itemCount: list.length,
+                itemBuilder: (_, idx) {
+                  final item = list[idx];
+                  return _VisualApplicantCard(
+                    item: item,
+                    busy: _busyAction,
+                    onTap: () => _openDetailSheet(item),
+                    onTogglePickup: () => item.statusAntrean == 'SUDAH AMBIL'
+                        ? _updateStatus(item, 'MENUNGGU')
+                        : _updateStatus(item, 'SUDAH AMBIL', addPickupToday: true),
+                  );
+                },
+              ),
+            ),
         ],
       ),
     );
   }
 }
 
-class _MiniMetric extends StatelessWidget {
-  final String value;
+class _HeroQuickBtn extends StatelessWidget {
   final IconData icon;
-  final Color color;
+  final String label;
+  final VoidCallback onTap;
 
-  const _MiniMetric({required this.value, required this.icon, required this.color});
+  const _HeroQuickBtn({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 17, color: color.withValues(alpha: 0.9)),
-        const SizedBox(height: 3),
-        Text(
-          value,
-          style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w900),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, size: 20, color: const Color(0xFFCC2331)),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
+    );
+  }
+}
+
+class _SquircleServiceTile extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final int count;
+  final bool selected;
+  final Color tint;
+  final Color bg;
+  final VoidCallback onTap;
+
+  const _SquircleServiceTile({
+    required this.icon,
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.tint,
+    required this.bg,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(
+              color: selected ? tint : bg,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: selected ? tint : Colors.transparent,
+                width: 1.5,
+              ),
+            ),
+            child: Column(
+              children: [
+                Icon(icon, size: 22, color: selected ? Colors.white : tint),
+                const SizedBox(height: 3),
+                Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    color: selected ? Colors.white : tint,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+              color: selected ? const Color(0xFF111827) : const Color(0xFF6B7280),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -500,7 +719,6 @@ class _VisualApplicantCard extends StatelessWidget {
         child: IntrinsicHeight(
           child: Row(
             children: [
-              // Left color-coded status strip
               Container(
                 width: 5,
                 decoration: BoxDecoration(
@@ -513,7 +731,6 @@ class _VisualApplicantCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                   child: Row(
                     children: [
-                      // Avatar with Desil ring + mini badge
                       Stack(
                         clipBehavior: Clip.none,
                         children: [
@@ -602,7 +819,6 @@ class _VisualApplicantCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                      // Self-explanatory 1-tap circular action button
                       InkWell(
                         onTap: busy ? null : onTogglePickup,
                         borderRadius: BorderRadius.circular(999),

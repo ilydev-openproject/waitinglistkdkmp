@@ -143,6 +143,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
             error: _error,
             onRefresh: _loadApplicants,
             onGoInput: () => setState(() => _tabIndex = 1),
+            onGoConfig: () => setState(() => _tabIndex = 2),
           ),
           ApplicantInputTab(
             village: _village,

@@ -3,12 +3,12 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 const APP_RELEASE_INFO = {
-  version: '1.6.0',
-  build_number: 10,
+  version: '1.7.0',
+  build_number: 11,
   apk_path: '/downloads/kopdes-lpg.apk',
   changelog: [
-    'Redesign total UI visual-first: ring progres antrean, strip status warna, tombol aksi 1-tap, dropzone scan visual, dan dock status Konfigurasi',
-    'Minim label berlebih agar fungsi langsung terbaca dari bentuk & warna',
+    'Tampilan baru terinspirasi Gojek Super-App dengan warna khas Kopdes Merah Putih',
+    'Search bar kapsul, kartu ringkasan melayang dengan tombol cepat Input/Sync/Setup, serta grid filter squircle 4 kolom',
   ],
   force_update: false,
 };
