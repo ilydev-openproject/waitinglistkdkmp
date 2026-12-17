@@ -255,7 +255,7 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
     return RefreshIndicator(
       onRefresh: _loadHealth,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           // Visual 3-Icon Status Dock (minimal text, instant clarity)
           Row(
