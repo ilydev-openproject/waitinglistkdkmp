@@ -3,13 +3,12 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 const APP_RELEASE_INFO = {
-  version: '1.4.0',
-  build_number: 7,
+  version: '1.4.1',
+  build_number: 8,
   apk_path: '/downloads/kopdes-lpg.apk',
   changelog: [
-    'Header baru minimalis modern (bersih tanpa blok gradien merah)',
-    'Ukuran APK jauh lebih ringkas (tanpa library ML Kit bawaan)',
-    'Scan KTP & KK langsung dengan AI Server lebih akurat',
+    'Jika paket update sudah pernah diunduh, langsung muncul tombol Install Sekarang tanpa download ulang',
+    'Header baru minimalis putih bersih & ukuran APK ringkas 18.6 MB',
   ],
   force_update: false,
 };
