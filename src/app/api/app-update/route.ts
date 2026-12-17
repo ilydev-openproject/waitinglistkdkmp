@@ -3,13 +3,12 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 const APP_RELEASE_INFO = {
-  version: '1.5.0',
-  build_number: 9,
+  version: '1.6.0',
+  build_number: 10,
   apk_path: '/downloads/kopdes-lpg.apk',
   changelog: [
-    'Halaman Login utama modern & mewah dengan deteksi desa otomatis (Multi-Device)',
-    'Pengaturan Username & Password per desa di menu Konfigurasi (Web & Mobile)',
-    'Cache APK terunduh agar langsung Install Sekarang tanpa download ulang',
+    'Redesign total UI visual-first: ring progres antrean, strip status warna, tombol aksi 1-tap, dropzone scan visual, dan dock status Konfigurasi',
+    'Minim label berlebih agar fungsi langsung terbaca dari bentuk & warna',
   ],
   force_update: false,
 };

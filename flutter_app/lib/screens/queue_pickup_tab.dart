@@ -33,12 +33,11 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
   bool _busyAction = false;
 
   static const _statusFilters = [
-    'SEMUA',
-    'MENUNGGU',
-    'TERVERIFIKASI',
-    'DIHUBUNGI',
-    'SUDAH AMBIL',
-    'DITOLAK',
+    ('SEMUA', 'Semua', Icons.apps_rounded),
+    ('MENUNGGU', 'Tunggu', Icons.schedule_rounded),
+    ('TERVERIFIKASI', 'Verif', Icons.verified_rounded),
+    ('SUDAH AMBIL', 'Ambil', Icons.check_circle_rounded),
+    ('DITOLAK', 'Tolak', Icons.cancel_rounded),
   ];
 
   @override
@@ -84,7 +83,7 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
       await widget.onRefresh();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${item.namaLengkap} diubah ke $nextStatus.')),
+        SnackBar(content: Text('${item.namaLengkap} → $nextStatus')),
       );
     } catch (e) {
       if (!mounted) return;
@@ -100,9 +99,9 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: const Text('Hapus Data Warga?'),
-        content: Text('Yakin menghapus ${item.namaLengkap} (${item.queueCode}) dari antrean?'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('Hapus Data?', style: TextStyle(fontWeight: FontWeight.w800)),
+        content: Text('${item.namaLengkap} (${item.queueCode})'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
           ElevatedButton(
@@ -122,10 +121,6 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
         queueCode: item.queueCode,
       );
       await widget.onRefresh();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${item.namaLengkap} dihapus.')),
-      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -169,20 +164,24 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
               const SizedBox(height: 4),
               Text(
                 '${item.queueCode} • ${item.statusAntrean}',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF6B6B75), fontWeight: FontWeight.w700),
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFF6B7280),
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const Divider(height: 22),
-              _DetailLine('NIK', item.nik),
-              _DetailLine('No. KK', item.noKk.isEmpty ? '-' : item.noKk),
-              _DetailLine('Alamat', '${item.alamat} RT ${item.rt}/RW ${item.rw}'),
-              _DetailLine('Desa / Kec', '${item.desaKelurahan} • ${item.kecamatan}'),
-              _DetailLine('No. HP / WA', item.noHp.isEmpty ? '-' : item.noHp),
-              _DetailLine('Tabung', '${item.jenisTabung} (${item.jumlahTabung}x)'),
-              _DetailLine('Desil', item.desil.isEmpty ? '-' : 'Desil ${item.desil}'),
-              _DetailLine('Ambil Bulan Ini', '${item.monthlyPickups}x'),
+              _DetailLine(Icons.badge_outlined, item.nik),
+              _DetailLine(Icons.family_restroom_outlined, item.noKk.isEmpty ? '-' : item.noKk),
+              _DetailLine(Icons.home_outlined, '${item.alamat} RT ${item.rt}/RW ${item.rw}'),
+              _DetailLine(Icons.phone_outlined, item.noHp.isEmpty ? '-' : item.noHp),
+              _DetailLine(
+                Icons.propane_tank_outlined,
+                '${item.jenisTabung} (${item.jumlahTabung}x) • Bulan ini ${item.monthlyPickups}x',
+              ),
+              if (item.desil.isNotEmpty)
+                _DetailLine(Icons.analytics_outlined, 'Desil ${item.desil}'),
               const SizedBox(height: 14),
-              const Text('Ubah Status Cepat', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -212,7 +211,7 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
                     _deleteApplicant(item);
                   },
                   icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                  label: const Text('Hapus Data Warga'),
+                  label: const Text('Hapus'),
                 ),
               ),
             ],
@@ -225,81 +224,99 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
   @override
   Widget build(BuildContext context) {
     final list = _filteredItems;
-    final waitingCount = _countForStatus('MENUNGGU');
-    final verifiedCount = _countForStatus('TERVERIFIKASI');
-    final pickedCount = _countForStatus('SUDAH AMBIL');
+    final total = widget.items.length;
+    final waiting = _countForStatus('MENUNGGU');
+    final picked = _countForStatus('SUDAH AMBIL');
+    final ratio = total > 0 ? picked / total : 0.0;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: FloatingActionButton(
         backgroundColor: const Color(0xFFCC2331),
         foregroundColor: Colors.white,
+        elevation: 4,
         onPressed: widget.onGoInput,
-        icon: const Icon(Icons.person_add_alt_1_rounded),
-        label: const Text('Input Warga', style: TextStyle(fontWeight: FontWeight.w800)),
+        child: const Icon(Icons.person_add_alt_1_rounded, size: 24),
       ),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: Column(
               children: [
-                // Rich 2x2 KPI Summary Grid
-                Row(
-                  children: [
-                    Expanded(
-                      child: _KpiCard(
-                        icon: Icons.groups_rounded,
-                        label: 'Total Antrean',
-                        value: '${widget.items.length}',
-                        accent: const Color(0xFF141416),
-                        bg: const Color(0xFFF3F4F6),
-                      ),
+                // Compact Visual Progress Hero Card (High Information, Low Text)
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF18181B), Color(0xFF27272A)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _KpiCard(
-                        icon: Icons.hourglass_top_rounded,
-                        label: 'Menunggu',
-                        value: '$waitingCount',
-                        accent: const Color(0xFFB45309),
-                        bg: const Color(0xFFFFF4E5),
+                    borderRadius: BorderRadius.circular(22),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.14),
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _KpiCard(
-                        icon: Icons.verified_rounded,
-                        label: 'Terverifikasi',
-                        value: '$verifiedCount',
-                        accent: const Color(0xFF1D4ED8),
-                        bg: const Color(0xFFEFF6FF),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 56,
+                        height: 56,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            CircularProgressIndicator(
+                              value: ratio,
+                              strokeWidth: 6,
+                              backgroundColor: Colors.white.withValues(alpha: 0.12),
+                              valueColor: const AlwaysStoppedAnimation(Color(0xFF34D399)),
+                            ),
+                            Text(
+                              '${(ratio * 100).round()}%',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _KpiCard(
-                        icon: Icons.check_circle_rounded,
-                        label: 'Sudah Ambil',
-                        value: '$pickedCount',
-                        accent: const Color(0xFF16794C),
-                        bg: const Color(0xFFEAFBF0),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: [
+                            _MiniMetric(value: '$total', icon: Icons.groups_rounded, color: Colors.white),
+                            _MiniMetric(
+                              value: '$waiting',
+                              icon: Icons.schedule_rounded,
+                              color: const Color(0xFFFBBF24),
+                            ),
+                            _MiniMetric(
+                              value: '$picked',
+                              icon: Icons.check_circle_rounded,
+                              color: const Color(0xFF34D399),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
 
-                // Search Field
+                // Search Bar
                 TextField(
                   controller: _searchController,
                   onChanged: (v) => setState(() => _searchQuery = v),
                   decoration: InputDecoration(
-                    hintText: 'Cari nama, NIK, No. KK, dusun...',
+                    hintText: 'Cari nama, NIK, KK...',
                     prefixIcon: const Icon(Icons.search_rounded),
                     fillColor: Colors.white,
                     suffixIcon: _searchQuery.isNotEmpty
@@ -315,34 +332,39 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
                 ),
                 const SizedBox(height: 8),
 
-                // Filter Chips with Live Counts
+                // Icon-first Filter Pills
                 SizedBox(
-                  height: 36,
+                  height: 38,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     itemCount: _statusFilters.length,
                     separatorBuilder: (_, __) => const SizedBox(width: 6),
                     itemBuilder: (_, idx) {
-                      final st = _statusFilters[idx];
-                      final count = _countForStatus(st);
-                      final selected = _statusFilter == st;
+                      final (key, label, icon) = _statusFilters[idx];
+                      final count = _countForStatus(key);
+                      final selected = _statusFilter == key;
                       return ChoiceChip(
                         showCheckmark: false,
+                        avatar: Icon(
+                          icon,
+                          size: 14,
+                          color: selected ? Colors.white : const Color(0xFF6B7280),
+                        ),
                         label: Text(
-                          '$st ($count)',
+                          '$label $count',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
-                            color: selected ? Colors.white : const Color(0xFF4B5563),
+                            color: selected ? Colors.white : const Color(0xFF374151),
                           ),
                         ),
                         selected: selected,
                         backgroundColor: Colors.white,
-                        selectedColor: const Color(0xFF141416),
+                        selectedColor: const Color(0xFFCC2331),
                         side: BorderSide(
-                          color: selected ? const Color(0xFF141416) : const Color(0xFFE0E2EA),
+                          color: selected ? const Color(0xFFCC2331) : const Color(0xFFE5E7EB),
                         ),
-                        onSelected: (_) => setState(() => _statusFilter = st),
+                        onSelected: (_) => setState(() => _statusFilter = key),
                       );
                     },
                   ),
@@ -369,27 +391,23 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
                           ? ListView(
                               children: const [
                                 Padding(
-                                  padding: EdgeInsets.all(36),
-                                  child: Text(
-                                    'Tidak ada data antrean yang cocok.',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(color: Color(0xFF6B6B75)),
-                                  ),
+                                  padding: EdgeInsets.all(40),
+                                  child: Icon(Icons.inbox_outlined, size: 42, color: Colors.black26),
                                 ),
                               ],
                             )
                           : ListView.builder(
-                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 92),
+                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 90),
                               itemCount: list.length,
                               itemBuilder: (_, idx) {
                                 final item = list[idx];
-                                return _ApplicantQueueCard(
+                                return _VisualApplicantCard(
                                   item: item,
                                   busy: _busyAction,
                                   onTap: () => _openDetailSheet(item),
-                                  onPickup: () =>
-                                      _updateStatus(item, 'SUDAH AMBIL', addPickupToday: true),
-                                  onRequeue: () => _updateStatus(item, 'MENUNGGU'),
+                                  onTogglePickup: () => item.statusAntrean == 'SUDAH AMBIL'
+                                      ? _updateStatus(item, 'MENUNGGU')
+                                      : _updateStatus(item, 'SUDAH AMBIL', addPickupToday: true),
                                 );
                               },
                             ),
@@ -401,25 +419,64 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
   }
 }
 
-class _ApplicantQueueCard extends StatelessWidget {
+class _MiniMetric extends StatelessWidget {
+  final String value;
+  final IconData icon;
+  final Color color;
+
+  const _MiniMetric({required this.value, required this.icon, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 17, color: color.withValues(alpha: 0.9)),
+        const SizedBox(height: 3),
+        Text(
+          value,
+          style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w900),
+        ),
+      ],
+    );
+  }
+}
+
+class _VisualApplicantCard extends StatelessWidget {
   final ApplicantRecord item;
   final bool busy;
   final VoidCallback onTap;
-  final VoidCallback onPickup;
-  final VoidCallback onRequeue;
+  final VoidCallback onTogglePickup;
 
-  const _ApplicantQueueCard({
+  const _VisualApplicantCard({
     required this.item,
     required this.busy,
     required this.onTap,
-    required this.onPickup,
-    required this.onRequeue,
+    required this.onTogglePickup,
   });
 
   @override
   Widget build(BuildContext context) {
     final isPicked = item.statusAntrean == 'SUDAH AMBIL';
+    final isRejected = item.statusAntrean == 'DITOLAK';
+    final isVerified = item.statusAntrean == 'TERVERIFIKASI';
+
+    final statusColor = isPicked
+        ? const Color(0xFF16A34A)
+        : isRejected
+            ? const Color(0xFFDC2626)
+            : isVerified
+                ? const Color(0xFF2563EB)
+                : const Color(0xFFD97706);
+
     final desilNum = int.tryParse(item.desil) ?? 0;
+    final desilColor = desilNum >= 1 && desilNum <= 4
+        ? const Color(0xFF16A34A)
+        : desilNum >= 5 && desilNum <= 6
+            ? const Color(0xFFD97706)
+            : desilNum >= 7
+                ? const Color(0xFFDC2626)
+                : const Color(0xFF9CA3AF);
 
     final initials = item.namaLengkap
         .trim()
@@ -430,148 +487,144 @@ class _ApplicantQueueCard extends StatelessWidget {
         .join()
         .toUpperCase();
 
-    Color desilBg = const Color(0xFFF3F4F6);
-    Color desilFg = const Color(0xFF4B5563);
-    if (desilNum >= 1 && desilNum <= 4) {
-      desilBg = const Color(0xFFEAFBF0);
-      desilFg = const Color(0xFF16794C);
-    } else if (desilNum >= 5 && desilNum <= 6) {
-      desilBg = const Color(0xFFFFF4E5);
-      desilFg = const Color(0xFF9A5B00);
-    } else if (desilNum >= 7) {
-      desilBg = const Color(0xFFFFECEE);
-      desilFg = const Color(0xFFCC2331);
-    }
-
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 9),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFE7E7EE)),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFECEEF2)),
       ),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Padding(
-          padding: const EdgeInsets.all(15),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        borderRadius: BorderRadius.circular(18),
+        child: IntrinsicHeight(
+          child: Row(
             children: [
-              Row(
-                children: [
-                  CircleAvatar(
-                    radius: 19,
-                    backgroundColor: const Color(0xFFFFECEE),
-                    child: Text(
-                      initials.isEmpty ? '?' : initials,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w900,
-                        color: Color(0xFFCC2331),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.namaLengkap,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF141416),
-                          ),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          '${item.queueCode} • NIK ${item.nik}',
-                          style: const TextStyle(fontSize: 11, color: Color(0xFF6B6B75)),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: isPicked ? const Color(0xFFEAFBF0) : const Color(0xFFFFF4E5),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      item.statusAntrean,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: isPicked ? const Color(0xFF16794C) : const Color(0xFF9A5B00),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'RT ${item.rt}/RW ${item.rw} • ${item.dusun.isNotEmpty ? item.dusun : item.desaKelurahan} • ${item.jenisTabung} (${item.jumlahTabung}x)',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF6B6B75)),
-              ),
-              if (item.desil.isNotEmpty || item.monthlyPickups > 0) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    if (item.desil.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: desilBg,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          'Desil ${item.desil}',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: desilFg),
-                        ),
-                      ),
-                    if (item.monthlyPickups > 0)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEFF6FF),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          'Ambil bulan ini: ${item.monthlyPickups}x',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF1D4ED8),
-                          ),
-                        ),
-                      ),
-                  ],
+              // Left color-coded status strip
+              Container(
+                width: 5,
+                decoration: BoxDecoration(
+                  color: statusColor,
+                  borderRadius: const BorderRadius.horizontal(left: Radius.circular(18)),
                 ),
-              ],
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: isPicked
-                    ? OutlinedButton.icon(
-                        onPressed: busy ? null : onRequeue,
-                        icon: const Icon(Icons.replay_rounded, size: 16),
-                        label: const Text('Masukkan ke Antrean', style: TextStyle(fontSize: 12)),
-                      )
-                    : ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF16794C),
-                          foregroundColor: Colors.white,
-                        ),
-                        onPressed: busy ? null : onPickup,
-                        icon: const Icon(Icons.check_rounded, size: 16),
-                        label: const Text('Tandai Sudah Ambil', style: TextStyle(fontSize: 12)),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  child: Row(
+                    children: [
+                      // Avatar with Desil ring + mini badge
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Container(
+                            width: 42,
+                            height: 42,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: desilColor.withValues(alpha: 0.12),
+                              border: Border.all(color: desilColor, width: 2),
+                            ),
+                            child: Text(
+                              initials.isEmpty ? '?' : initials,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w900,
+                                color: desilColor == const Color(0xFF9CA3AF)
+                                    ? const Color(0xFF374151)
+                                    : desilColor,
+                              ),
+                            ),
+                          ),
+                          if (desilNum > 0)
+                            Positioned(
+                              right: -4,
+                              bottom: -2,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: desilColor,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  'D$desilNum',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 8,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              item.namaLengkap,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF111827),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${item.nik} • RT ${item.rt}/${item.rw}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11, color: Color(0xFF6B7280)),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (item.monthlyPickups > 0)
+                        Container(
+                          margin: const EdgeInsets.only(right: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEFF6FF),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '×${item.monthlyPickups}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF1D4ED8),
+                            ),
+                          ),
+                        ),
+                      // Self-explanatory 1-tap circular action button
+                      InkWell(
+                        onTap: busy ? null : onTogglePickup,
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: isPicked
+                                ? const Color(0xFFF3F4F6)
+                                : const Color(0xFF16A34A),
+                          ),
+                          child: Icon(
+                            isPicked ? Icons.replay_rounded : Icons.check_rounded,
+                            size: 20,
+                            color: isPicked ? const Color(0xFF4B5563) : Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
@@ -581,75 +634,24 @@ class _ApplicantQueueCard extends StatelessWidget {
   }
 }
 
-class _KpiCard extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color accent;
-  final Color bg;
-
-  const _KpiCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.accent,
-    required this.bg,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE7E7EE)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(12)),
-            child: Icon(icon, size: 18, color: accent),
-          ),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: accent)),
-              Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF6B6B75))),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _DetailLine extends StatelessWidget {
-  final String label;
+  final IconData icon;
   final String value;
 
-  const _DetailLine(this.label, this.value);
+  const _DetailLine(this.icon, this.value);
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 9),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 110,
-            child: Text(
-              label,
-              style: const TextStyle(fontSize: 12, color: Color(0xFF6B6B75), fontWeight: FontWeight.w600),
-            ),
-          ),
+          Icon(icon, size: 17, color: const Color(0xFF6B7280)),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
               value,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF141416)),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF111827)),
             ),
           ),
         ],

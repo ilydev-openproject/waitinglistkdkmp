@@ -31,7 +31,6 @@ class VillageConfigTab extends StatefulWidget {
 
 class _VillageConfigTabState extends State<VillageConfigTab> {
   late VillageInfo _health;
-  bool _loading = true;
   bool _saving = false;
   bool _provisioning = false;
 
@@ -88,7 +87,6 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
   }
 
   Future<void> _loadHealth() async {
-    setState(() => _loading = true);
     try {
       final latest = await widget.apiService.fetchVillageHealth(widget.village.slug);
       if (!mounted) return;
@@ -105,11 +103,10 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
         if (latest.loginUsername.isNotEmpty) {
           _loginUsernameCtrl.text = latest.loginUsername;
         }
-        _loading = false;
       });
       widget.onVillageUpdated(latest);
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      // ignore
     }
   }
 
@@ -260,62 +257,36 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
-          // Status Integrasi Card
-          _SectionCard(
-            title: 'Status Koneksi & Layanan',
-            trailing: _loading
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : IconButton(
-                    icon: const Icon(Icons.refresh, size: 20),
-                    onPressed: _loadHealth,
-                    visualDensity: VisualDensity.compact,
-                  ),
-            child: Column(
-              children: [
-                _StatusRow(
-                  icon: Icons.table_chart_outlined,
-                  label: 'Google Spreadsheet',
-                  value: _health.sheetConfigured ? 'Terhubung' : 'Belum Terhubung',
-                  ok: _health.sheetConfigured,
+          // Visual 3-Icon Status Dock (minimal text, instant clarity)
+          Row(
+            children: [
+              Expanded(
+                child: _VisualStatusTile(
+                  icon: Icons.table_chart_rounded,
+                  label: 'Sheet',
+                  active: _health.sheetConfigured,
+                  onTap: () => _openExternal('Spreadsheet', _health.spreadsheetUrl),
                 ),
-                const Divider(height: 18),
-                _StatusRow(
-                  icon: Icons.folder_outlined,
-                  label: 'Arsip Foto Google Drive',
-                  value: _health.driveEnabled ? 'Aktif' : 'Belum Aktif',
-                  ok: _health.driveEnabled,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _VisualStatusTile(
+                  icon: Icons.folder_rounded,
+                  label: 'Drive',
+                  active: _health.driveEnabled,
+                  onTap: () => _openExternal('Drive', _health.driveFolderUrl),
                 ),
-                const Divider(height: 18),
-                _StatusRow(
-                  icon: Icons.auto_awesome_outlined,
-                  label: 'AI Vision OCR',
-                  value: _health.aiConfigured
-                      ? 'Aktif (${_health.geminiModel.isNotEmpty ? _health.geminiModel : 'Gemini'})'
-                      : 'Fallback Lokal',
-                  ok: _health.aiConfigured,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _VisualStatusTile(
+                  icon: Icons.auto_awesome_rounded,
+                  label: 'AI OCR',
+                  active: _health.aiConfigured,
+                  onTap: _loadHealth,
                 ),
-                const Divider(height: 18),
-                _StatusRow(
-                  icon: Icons.lock_outline,
-                  label: 'Status Pendataan',
-                  value: _health.locked ? 'Dikunci Admin' : 'Terbuka',
-                  ok: !_health.locked,
-                ),
-                if (_health.ownerEmail.isNotEmpty) ...[
-                  const Divider(height: 18),
-                  _StatusRow(
-                    icon: Icons.verified_user_outlined,
-                    label: 'Akun Pemilik',
-                    value: _health.ownerEmail,
-                    ok: true,
-                  ),
-                ],
-              ],
-            ),
+              ),
+            ],
           ),
           const SizedBox(height: 14),
 
@@ -608,15 +579,62 @@ class _VillageConfigTabState extends State<VillageConfigTab> {
   }
 }
 
+class _VisualStatusTile extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _VisualStatusTile({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = active ? const Color(0xFF16A34A) : const Color(0xFFD97706);
+    final bg = active ? const Color(0xFFEAFBF0) : const Color(0xFFFFF4E5);
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: active ? const Color(0xFFBBF7D0) : const Color(0xFFFDE68A),
+          ),
+        ),
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+              child: Icon(icon, size: 20, color: fg),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _SectionCard extends StatelessWidget {
   final String title;
   final Widget child;
-  final Widget? trailing;
 
   const _SectionCard({
     required this.title,
     required this.child,
-    this.trailing,
   });
 
   @override
@@ -631,70 +649,18 @@ class _SectionCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF141416),
-                  ),
-                ),
-              ),
-              if (trailing != null) trailing!,
-            ],
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFF141416),
+            ),
           ),
           const SizedBox(height: 12),
           child,
         ],
       ),
-    );
-  }
-}
-
-class _StatusRow extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-  final bool ok;
-
-  const _StatusRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.ok,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Icon(icon, size: 18, color: const Color(0xFF6B6B75)),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-          ),
-        ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: ok ? const Color(0xFFEAFBF0) : const Color(0xFFFFF4E5),
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Text(
-            value,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              color: ok ? const Color(0xFF16794C) : const Color(0xFF9A5B00),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
