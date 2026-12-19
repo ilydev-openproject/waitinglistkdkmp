@@ -216,23 +216,50 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                           ],
                         ),
                         const SizedBox(height: 10),
-                        // Row 2: Mobile Global Search Bar (exact AppWorkspace.tsx)
-                        Container(
-                          height: 40,
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                        // Row 2: Modern Mobile Pill Search Bar
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          height: 46,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFF5F5F7),
-                            borderRadius: BorderRadius.circular(16),
+                            color: _globalSearch.isNotEmpty
+                                ? Colors.white
+                                : const Color(0xFFF5F5F7),
+                            borderRadius: BorderRadius.circular(999),
                             border: Border.all(
-                              color: const Color(0xFFE4E4E7).withValues(alpha: 0.8),
+                              color: _globalSearch.isNotEmpty
+                                  ? const Color(0xFFCC2331).withValues(alpha: 0.45)
+                                  : const Color(0xFFE4E4E7),
+                              width: _globalSearch.isNotEmpty ? 1.4 : 1,
                             ),
+                            boxShadow: _globalSearch.isNotEmpty
+                                ? [
+                                    BoxShadow(
+                                      color: const Color(0xFFCC2331).withValues(alpha: 0.08),
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ]
+                                : null,
                           ),
                           child: Row(
                             children: [
-                              const Icon(
-                                LucideIcons.search,
-                                size: 16,
-                                color: Color(0xFFA1A1AA),
+                              Container(
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  color: _globalSearch.isNotEmpty
+                                      ? const Color(0xFFFDF2F3)
+                                      : Colors.white,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  LucideIcons.search,
+                                  size: 15,
+                                  color: _globalSearch.isNotEmpty
+                                      ? const Color(0xFFCC2331)
+                                      : const Color(0xFF71717A),
+                                ),
                               ),
                               const SizedBox(width: 8),
                               Expanded(
@@ -248,7 +275,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                                   },
                                   style: const TextStyle(
                                     fontSize: 13.5,
-                                    fontWeight: FontWeight.w500,
+                                    fontWeight: FontWeight.w600,
                                     color: Color(0xFF141416),
                                   ),
                                   decoration: const InputDecoration(
@@ -257,7 +284,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                                     hintText: 'Cari Nama, NIK, No. KK, Dusun...',
                                     hintStyle: TextStyle(
                                       fontSize: 13,
-                                      fontWeight: FontWeight.w400,
+                                      fontWeight: FontWeight.w500,
                                       color: Color(0xFFA1A1AA),
                                     ),
                                   ),
@@ -270,15 +297,32 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                                     setState(() => _globalSearch = '');
                                   },
                                   child: Container(
-                                    padding: const EdgeInsets.all(4),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFE4E4E7).withValues(alpha: 0.8),
-                                      shape: BoxShape.circle,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
                                     ),
-                                    child: const Icon(
-                                      LucideIcons.x,
-                                      size: 13,
-                                      color: Color(0xFF52525B),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF4F4F5),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          LucideIcons.x,
+                                          size: 12,
+                                          color: Color(0xFF52525B),
+                                        ),
+                                        SizedBox(width: 3),
+                                        Text(
+                                          'Hapus',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF52525B),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),

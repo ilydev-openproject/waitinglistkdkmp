@@ -805,6 +805,97 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
             const SizedBox(height: 14),
           ],
 
+          // Modern Search Result Banner when searching, else full Filter & Actions Card
+          if (hasSearch)
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: const Color(0xFFCC2331).withValues(alpha: 0.2),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.03),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFDF2F3),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Icon(
+                      LucideIcons.searchCheck,
+                      size: 18,
+                      color: Color(0xFFCC2331),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Ditemukan ${filtered.length} warga',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF141416),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Kata kunci: "${widget.globalSearch.trim()}"',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF71717A),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: widget.onClearSearch,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF5F5F7),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE4E4E7)),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(LucideIcons.rotateCcw, size: 13, color: Color(0xFF141416)),
+                          SizedBox(width: 5),
+                          Text(
+                            'Reset',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF141416),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
           // FILTER & ACTIONS CARD (1:1 WaitingListPanel.tsx)
           Container(
             padding: const EdgeInsets.all(14),
@@ -1119,7 +1210,7 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
             )
           else if (filtered.isEmpty)
             Container(
-              padding: const EdgeInsets.all(36),
+              padding: const EdgeInsets.all(32),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(20),
@@ -1127,27 +1218,47 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
               ),
               child: Column(
                 children: [
-                  const Text(
-                    'Belum ada data warga yang cocok.',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF71717A),
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF5F5F7),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Icon(
+                      hasSearch ? LucideIcons.searchX : LucideIcons.users,
+                      size: 22,
+                      color: const Color(0xFF71717A),
                     ),
                   ),
                   const SizedBox(height: 12),
+                  Text(
+                    hasSearch
+                        ? 'Tidak ada warga cocok dengan "${widget.globalSearch.trim()}".'
+                        : 'Belum ada data warga yang cocok.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF52525B),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   ElevatedButton.icon(
-                    onPressed: widget.onGoInput,
+                    onPressed: hasSearch ? widget.onClearSearch : widget.onGoInput,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFCC2331),
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                     ),
-                    icon: const Icon(LucideIcons.plus, size: 16),
-                    label: const Text(
-                      'Tambah Warga Pertama',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    icon: Icon(
+                      hasSearch ? LucideIcons.rotateCcw : LucideIcons.plus,
+                      size: 16,
+                    ),
+                    label: Text(
+                      hasSearch ? 'Reset Pencarian' : 'Tambah Warga Pertama',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                     ),
                   ),
                 ],
