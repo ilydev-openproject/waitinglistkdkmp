@@ -123,9 +123,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final title = _village.kopdesName.isNotEmpty
-        ? _village.kopdesName
-        : 'Kopdes Merah Putih Desa ${_village.desa}';
+    final title = _village.desa.isNotEmpty ? _village.desa : _village.slug;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F5F7),
@@ -167,34 +165,17 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                             ),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    title,
-                                    textAlign: TextAlign.center,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: Color(0xFF141416),
-                                      letterSpacing: -0.2,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 1),
-                                  Text(
-                                    'Waiting List Gas LPG • /${_village.slug}',
-                                    textAlign: TextAlign.center,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w500,
-                                      color: Color(0xFF71717A),
-                                    ),
-                                  ),
-                                ],
+                              child: Text(
+                                title,
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF141416),
+                                  letterSpacing: -0.2,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 10),
