@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../models/kopdes_models.dart';
 import '../services/api_service.dart';
@@ -31,6 +32,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
   late KopdesApiService _apiService;
   final TextEditingController _searchController = TextEditingController();
   String _globalSearch = '';
+  ApplicantRecord? _editingRecord;
 
   List<ApplicantRecord> _items = [];
   bool _loading = true;
@@ -89,11 +91,11 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
         backgroundColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text(
-          'Keluar dari Desa?',
+          'Ganti Desa / Keluar?',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
         ),
         content: Text(
-          'Anda akan keluar dari ${_village.kopdesName.isNotEmpty ? _village.kopdesName : _village.desa} dan kembali ke halaman login.',
+          'Keluar dari ${_village.kopdesName.isNotEmpty ? _village.kopdesName : _village.desa} dan kembali ke portal login?',
           style: const TextStyle(fontSize: 13, color: Color(0xFF52525B)),
         ),
         actions: [
@@ -124,6 +126,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
     final title = _village.kopdesName.isNotEmpty
         ? _village.kopdesName
         : 'Kopdes Merah Putih Desa ${_village.desa}';
+    final systemReady = _village.sheetConfigured;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F5F7),
@@ -131,10 +134,13 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
         children: [
           // 1:1 Web Header (AppWorkspace.tsx)
           Container(
-            decoration: const BoxDecoration(
-              color: Colors.white,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.94),
               border: Border(
-                bottom: BorderSide(color: Color(0xFFE4E4E7), width: 1),
+                bottom: BorderSide(
+                  color: Colors.black.withValues(alpha: 0.06),
+                  width: 1,
+                ),
               ),
             ),
             child: SafeArea(
@@ -142,29 +148,33 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // 4px Merah Putih top bar
+                  // 3px Merah Putih top bar (exact AppWorkspace.tsx h-[3px])
                   Container(
-                    height: 4,
+                    height: 3,
                     width: double.infinity,
                     color: const Color(0xFFCC2331),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
                     child: Column(
                       children: [
-                        // Row 1: Logo + Title + Status Pill + Logout
+                        // Row 1: Logo | Divider | Title+Slug ... Kopdes pill + Siap/Setup pill
                         Row(
                           children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
+                            GestureDetector(
+                              onTap: _confirmLogout,
                               child: Image.asset(
                                 'assets/images/logo-kdkmp.png',
-                                width: 40,
-                                height: 40,
-                                fit: BoxFit.cover,
+                                height: 36,
+                                fit: BoxFit.contain,
                               ),
                             ),
-                            const SizedBox(width: 10),
+                            Container(
+                              width: 1,
+                              height: 24,
+                              margin: const EdgeInsets.symmetric(horizontal: 10),
+                              color: const Color(0xFFE4E4E7),
+                            ),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -174,56 +184,125 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontSize: 15,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.w800,
                                       color: Color(0xFF141416),
                                       letterSpacing: -0.2,
                                     ),
                                   ),
                                   const SizedBox(height: 1),
-                                  Text(
-                                    'Waiting List Gas LPG • /${_village.slug}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: Color(0xFF71717A),
-                                    ),
+                                  Row(
+                                    children: [
+                                      const Text(
+                                        'Waiting List Gas LPG • ',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w500,
+                                          color: Color(0xFF71717A),
+                                        ),
+                                      ),
+                                      Flexible(
+                                        child: Text(
+                                          '/${_village.slug}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontFamily: 'monospace',
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: Color(0xFF71717A),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            _buildStatusPill(),
-                            const SizedBox(width: 4),
-                            IconButton(
-                              onPressed: _confirmLogout,
-                              tooltip: 'Keluar / Ganti Desa',
-                              visualDensity: VisualDensity.compact,
-                              style: IconButton.styleFrom(
-                                foregroundColor: const Color(0xFF71717A),
-                                padding: const EdgeInsets.all(6),
+                            const SizedBox(width: 6),
+                            // Kopdes back/portal button (LayoutGrid icon)
+                            GestureDetector(
+                              onTap: _confirmLogout,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: const Color(0xFFE4E4E7),
+                                  ),
+                                ),
+                                child: const Icon(
+                                  LucideIcons.layoutGrid,
+                                  size: 14,
+                                  color: Color(0xFF52525B),
+                                ),
                               ),
-                              icon: const Icon(Icons.logout_rounded, size: 19),
+                            ),
+                            const SizedBox(width: 6),
+                            // Siap / Setup pill (taps to Konfigurasi)
+                            GestureDetector(
+                              onTap: () => setState(() => _tabIndex = 2),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: systemReady
+                                      ? const Color(0xFFECFDF5)
+                                      : const Color(0xFFFFFBEB),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: systemReady
+                                        ? const Color(0xFFA7F3D0)
+                                        : const Color(0xFFFDE68A),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 6,
+                                      height: 6,
+                                      decoration: BoxDecoration(
+                                        color: systemReady
+                                            ? const Color(0xFF10B981)
+                                            : const Color(0xFFF59E0B),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      systemReady ? 'Siap' : 'Setup',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: systemReady
+                                            ? const Color(0xFF047857)
+                                            : const Color(0xFF92400E),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 12),
-                        // Row 2: Global Search Bar (1:1 web header)
+                        const SizedBox(height: 10),
+                        // Row 2: Mobile Global Search Bar (exact AppWorkspace.tsx)
                         Container(
                           height: 40,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
                           decoration: BoxDecoration(
                             color: const Color(0xFFF5F5F7),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFFE4E4E7)),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: const Color(0xFFE4E4E7).withValues(alpha: 0.8),
+                            ),
                           ),
                           child: Row(
                             children: [
-                              const SizedBox(width: 12),
                               const Icon(
-                                Icons.search_rounded,
-                                size: 18,
+                                LucideIcons.search,
+                                size: 16,
                                 color: Color(0xFFA1A1AA),
                               ),
                               const SizedBox(width: 8),
@@ -239,38 +318,46 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                                     });
                                   },
                                   style: const TextStyle(
-                                    fontSize: 13,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w500,
                                     color: Color(0xFF141416),
                                   ),
                                   decoration: const InputDecoration(
                                     isDense: true,
                                     border: InputBorder.none,
-                                    hintText: 'Cari nama warga, NIK, KK, atau kode antrean...',
+                                    hintText: 'Cari Nama, NIK, No. KK, Dusun...',
                                     hintStyle: TextStyle(
-                                      fontSize: 12.5,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w400,
                                       color: Color(0xFFA1A1AA),
                                     ),
                                   ),
                                 ),
                               ),
                               if (_globalSearch.isNotEmpty)
-                                IconButton(
-                                  onPressed: () {
+                                GestureDetector(
+                                  onTap: () {
                                     _searchController.clear();
                                     setState(() => _globalSearch = '');
                                   },
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(
-                                    Icons.close_rounded,
-                                    size: 16,
-                                    color: Color(0xFF71717A),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(4),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFE4E4E7).withValues(alpha: 0.8),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      LucideIcons.x,
+                                      size: 13,
+                                      color: Color(0xFF52525B),
+                                    ),
                                   ),
                                 ),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 12),
-                        // Row 3: 3-Tab Segmented Switcher (1:1 web AppWorkspace.tsx)
+                        const SizedBox(height: 10),
+                        // Row 3: 3-Tab Segmented Switcher (exact AppWorkspace.tsx)
                         Container(
                           padding: const EdgeInsets.all(4),
                           decoration: BoxDecoration(
@@ -282,17 +369,19 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                               _buildTabButton(
                                 index: 0,
                                 label: 'Antrean',
-                                icon: Icons.list_alt_rounded,
+                                icon: LucideIcons.clipboardList,
                               ),
+                              const SizedBox(width: 4),
                               _buildTabButton(
                                 index: 1,
                                 label: 'Input Warga',
-                                icon: Icons.person_add_alt_1_rounded,
+                                icon: LucideIcons.camera,
                               ),
+                              const SizedBox(width: 4),
                               _buildTabButton(
                                 index: 2,
                                 label: 'Konfigurasi',
-                                icon: Icons.settings_rounded,
+                                icon: LucideIcons.settings,
                               ),
                             ],
                           ),
@@ -322,14 +411,24 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                     setState(() => _globalSearch = '');
                   },
                   onRefresh: _loadData,
-                  onGoInput: () => setState(() => _tabIndex = 1),
+                  onGoInput: () => setState(() {
+                    _editingRecord = null;
+                    _tabIndex = 1;
+                  }),
+                  onEditRecord: (record) => setState(() {
+                    _editingRecord = record;
+                    _tabIndex = 1;
+                  }),
                   onGoConfig: () => setState(() => _tabIndex = 2),
                 ),
                 ApplicantInputTab(
                   village: _village,
                   petugasName: _petugasName,
                   apiService: _apiService,
+                  editingRecord: _editingRecord,
+                  onCancelEdit: () => setState(() => _editingRecord = null),
                   onSaved: () async {
+                    setState(() => _editingRecord = null);
                     await _loadData();
                     if (mounted) setState(() => _tabIndex = 0);
                   },
@@ -353,65 +452,6 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                   },
                 ),
               ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatusPill() {
-    final bool aiAndSheet = _village.sheetConfigured && _village.aiConfigured;
-    final bool sheetOnly = _village.sheetConfigured && !_village.aiConfigured;
-
-    final Color bg = aiAndSheet
-        ? const Color(0xFFECFDF5)
-        : sheetOnly
-            ? const Color(0xFFEFF6FF)
-            : const Color(0xFFFFFBEB);
-    final Color border = aiAndSheet
-        ? const Color(0xFFA7F3D0)
-        : sheetOnly
-            ? const Color(0xFFBFDBFE)
-            : const Color(0xFFFDE68A);
-    final Color text = aiAndSheet
-        ? const Color(0xFF047857)
-        : sheetOnly
-            ? const Color(0xFF1D4ED8)
-            : const Color(0xFFB45309);
-    final Color dot = aiAndSheet
-        ? const Color(0xFF10B981)
-        : sheetOnly
-            ? const Color(0xFF3B82F6)
-            : const Color(0xFFF59E0B);
-    final String label = aiAndSheet
-        ? 'AI & Sheet Aktif'
-        : sheetOnly
-            ? 'Sheet Aktif'
-            : 'Belum Setup';
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
-              color: text,
             ),
           ),
         ],
@@ -450,7 +490,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
             children: [
               Icon(
                 icon,
-                size: 16,
+                size: 14,
                 color: active ? const Color(0xFFCC2331) : const Color(0xFF71717A),
               ),
               const SizedBox(width: 5),
@@ -460,7 +500,7 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: active ? const Color(0xFF141416) : const Color(0xFF71717A),
                   ),

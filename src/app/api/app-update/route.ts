@@ -3,12 +3,12 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 const APP_RELEASE_INFO = {
-  version: '1.9.0',
-  build_number: 13,
+  version: '1.10.0',
+  build_number: 14,
   apk_path: '/downloads/kopdes-lpg.apk',
   changelog: [
-    'UI mobile disesuaikan 1:1 sama persis dengan tampilan web Kopdes (header, pencarian, 3 tab atas, KPI 2x2, filter & kartu warga)',
-    'Menghapus dock melayang bawah agar lebih lega dan konsisten dengan versi web',
+    'Semua ikon disamakan 1:1 dengan Lucide icons versi web (AppWorkspace & WaitingListPanel)',
+    'Menambahkan pemilih Bulan, tombol & modal Rekomendasi prioritas, dropdown Status/Desil inline, +1 Ambil, dan Edit warga',
   ],
   force_update: false,
 };

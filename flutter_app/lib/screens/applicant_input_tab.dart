@@ -9,6 +9,8 @@ class ApplicantInputTab extends StatefulWidget {
   final VillageInfo village;
   final String petugasName;
   final KopdesApiService apiService;
+  final ApplicantRecord? editingRecord;
+  final VoidCallback? onCancelEdit;
   final Future<void> Function() onSaved;
 
   const ApplicantInputTab({
@@ -16,6 +18,8 @@ class ApplicantInputTab extends StatefulWidget {
     required this.village,
     required this.petugasName,
     required this.apiService,
+    this.editingRecord,
+    this.onCancelEdit,
     required this.onSaved,
   });
 
@@ -63,10 +67,47 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
   @override
   void initState() {
     super.initState();
-    _desaCtrl.text = widget.village.desa;
-    _kecamatanCtrl.text = widget.village.kecamatan;
-    _kabupatenCtrl.text = widget.village.kabupaten;
-    _provinsiCtrl.text = widget.village.provinsi;
+    _applyInitialOrEditing();
+  }
+
+  @override
+  void didUpdateWidget(covariant ApplicantInputTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.editingRecord?.queueCode != widget.editingRecord?.queueCode ||
+        (oldWidget.editingRecord == null) != (widget.editingRecord == null)) {
+      _applyInitialOrEditing();
+    }
+  }
+
+  void _applyInitialOrEditing() {
+    final rec = widget.editingRecord;
+    if (rec == null) {
+      _desaCtrl.text = widget.village.desa;
+      _kecamatanCtrl.text = widget.village.kecamatan;
+      _kabupatenCtrl.text = widget.village.kabupaten;
+      _provinsiCtrl.text = widget.village.provinsi;
+      return;
+    }
+    _nikCtrl.text = rec.nik;
+    _namaCtrl.text = rec.namaLengkap;
+    _tempatLahirCtrl.text = rec.tempatLahir;
+    _tanggalLahirCtrl.text = rec.tanggalLahir;
+    _alamatCtrl.text = rec.alamat;
+    _rtCtrl.text = rec.rt;
+    _rwCtrl.text = rec.rw;
+    _dusunCtrl.text = rec.dusun;
+    _desaCtrl.text = rec.desaKelurahan.isNotEmpty ? rec.desaKelurahan : widget.village.desa;
+    _kecamatanCtrl.text = rec.kecamatan.isNotEmpty ? rec.kecamatan : widget.village.kecamatan;
+    _kabupatenCtrl.text = rec.kabupatenKota.isNotEmpty ? rec.kabupatenKota : widget.village.kabupaten;
+    _provinsiCtrl.text = rec.provinsi.isNotEmpty ? rec.provinsi : widget.village.provinsi;
+    _noKkCtrl.text = rec.noKk;
+    _kepalaKkCtrl.text = rec.namaKepalaKeluarga;
+    _noHpCtrl.text = rec.noHp;
+    _desilCtrl.text = rec.desil;
+    _jenisKelamin = rec.jenisKelamin.isNotEmpty ? rec.jenisKelamin : 'LAKI-LAKI';
+    _jenisTabung = rec.jenisTabung.isNotEmpty ? rec.jenisTabung : 'LPG 3 Kg (Subsidi)';
+    _jumlahTabung = rec.jumlahTabung > 0 ? rec.jumlahTabung : 1;
+    _kkMembers = rec.anggotaKeluarga;
   }
 
   @override
@@ -272,8 +313,9 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
     setState(() => _saving = true);
     try {
       final record = ApplicantRecord(
+        queueCode: widget.editingRecord?.queueCode ?? '',
         inputBy: widget.petugasName,
-        statusAntrean: 'MENUNGGU',
+        statusAntrean: widget.editingRecord?.statusAntrean ?? 'MENUNGGU',
         nik: nik,
         namaLengkap: nama,
         tempatLahir: _tempatLahirCtrl.text.trim().toUpperCase(),
@@ -352,6 +394,40 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
       children: [
+        if (widget.editingRecord != null)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFFCD34D)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Mode Edit: ${widget.editingRecord!.namaLengkap} (${widget.editingRecord!.queueCode})',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF78350F),
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () {
+                    _resetForm();
+                    widget.onCancelEdit?.call();
+                  },
+                  child: const Text(
+                    'Batal',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+          ),
         // Visual 2-Card Camera Scanner Row (Tap directly to scan)
         Row(
           children: [
