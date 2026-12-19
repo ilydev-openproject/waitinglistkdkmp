@@ -126,7 +126,6 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
     final title = _village.kopdesName.isNotEmpty
         ? _village.kopdesName
         : 'Kopdes Merah Putih Desa ${_village.desa}';
-    final systemReady = _village.sheetConfigured;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F5F7),
@@ -158,126 +157,73 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                     padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
                     child: Column(
                       children: [
-                        // Row 1: Logo | Divider | Title+Slug ... Kopdes pill + Siap/Setup pill
+                        // Row 1: Kiri Icon Logo | Tengah Nama Desa | Kanan Logout
                         Row(
                           children: [
-                            GestureDetector(
-                              onTap: _confirmLogout,
-                              child: Image.asset(
-                                'assets/images/logo-kdkmp.png',
-                                height: 36,
-                                fit: BoxFit.contain,
-                              ),
+                            Image.asset(
+                              'assets/images/logo-kdkmp.png',
+                              height: 36,
+                              fit: BoxFit.contain,
                             ),
-                            Container(
-                              width: 1,
-                              height: 24,
-                              margin: const EdgeInsets.symmetric(horizontal: 10),
-                              color: const Color(0xFFE4E4E7),
-                            ),
+                            const SizedBox(width: 10),
                             Expanded(
                               child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                                crossAxisAlignment: CrossAxisAlignment.center,
                                 children: [
                                   Text(
                                     title,
+                                    textAlign: TextAlign.center,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontSize: 13,
+                                      fontSize: 13.5,
                                       fontWeight: FontWeight.w800,
                                       color: Color(0xFF141416),
                                       letterSpacing: -0.2,
                                     ),
                                   ),
                                   const SizedBox(height: 1),
-                                  Row(
-                                    children: [
-                                      const Text(
-                                        'Waiting List Gas LPG • ',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w500,
-                                          color: Color(0xFF71717A),
-                                        ),
-                                      ),
-                                      Flexible(
-                                        child: Text(
-                                          '/${_village.slug}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontFamily: 'monospace',
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600,
-                                            color: Color(0xFF71717A),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
+                                  Text(
+                                    'Waiting List Gas LPG • /${_village.slug}',
+                                    textAlign: TextAlign.center,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                      color: Color(0xFF71717A),
+                                    ),
                                   ),
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            // Kopdes back/portal button (LayoutGrid icon)
+                            const SizedBox(width: 10),
                             GestureDetector(
                               onTap: _confirmLogout,
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                                 decoration: BoxDecoration(
-                                  color: Colors.white,
+                                  color: const Color(0xFFFEF2F2),
                                   borderRadius: BorderRadius.circular(999),
                                   border: Border.all(
-                                    color: const Color(0xFFE4E4E7),
+                                    color: const Color(0xFFFECACA),
                                   ),
                                 ),
-                                child: const Icon(
-                                  LucideIcons.layoutGrid,
-                                  size: 14,
-                                  color: Color(0xFF52525B),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            // Siap / Setup pill (taps to Konfigurasi)
-                            GestureDetector(
-                              onTap: () => setState(() => _tabIndex = 2),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: systemReady
-                                      ? const Color(0xFFECFDF5)
-                                      : const Color(0xFFFFFBEB),
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(
-                                    color: systemReady
-                                        ? const Color(0xFFA7F3D0)
-                                        : const Color(0xFFFDE68A),
-                                  ),
-                                ),
-                                child: Row(
+                                child: const Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Container(
-                                      width: 6,
-                                      height: 6,
-                                      decoration: BoxDecoration(
-                                        color: systemReady
-                                            ? const Color(0xFF10B981)
-                                            : const Color(0xFFF59E0B),
-                                        shape: BoxShape.circle,
-                                      ),
+                                    Icon(
+                                      LucideIcons.logOut,
+                                      size: 14,
+                                      color: Color(0xFFCC2331),
                                     ),
-                                    const SizedBox(width: 5),
+                                    SizedBox(width: 4),
                                     Text(
-                                      systemReady ? 'Siap' : 'Setup',
+                                      'Logout',
                                       style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w700,
-                                        color: systemReady
-                                            ? const Color(0xFF047857)
-                                            : const Color(0xFF92400E),
+                                        color: Color(0xFFCC2331),
                                       ),
                                     ),
                                   ],

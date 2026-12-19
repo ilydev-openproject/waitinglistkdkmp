@@ -33,8 +33,8 @@ class AppUpdateInfo {
 }
 
 class AppUpdaterService {
-  static const String currentVersion = '1.10.0';
-  static const int currentBuildNumber = 14;
+  static const String currentVersion = '1.10.1';
+  static const int currentBuildNumber = 15;
   static const MethodChannel _channel = MethodChannel('id.kopdes.merahputih/updater');
   static const String _prefBuildKey = 'kopdes_downloaded_apk_build';
   static const String _prefPathKey = 'kopdes_downloaded_apk_path';
