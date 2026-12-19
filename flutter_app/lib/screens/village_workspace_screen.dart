@@ -216,41 +216,25 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                           ],
                         ),
                         const SizedBox(height: 10),
-                        // Row 2: Modern Mobile Pill Search Bar
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
+                        // Row 2: Modern Mobile Pill Search Bar (no focus outline)
+                        Container(
                           height: 46,
                           padding: const EdgeInsets.symmetric(horizontal: 8),
                           decoration: BoxDecoration(
-                            color: _globalSearch.isNotEmpty
-                                ? Colors.white
-                                : const Color(0xFFF5F5F7),
+                            color: const Color(0xFFF5F5F7),
                             borderRadius: BorderRadius.circular(999),
                             border: Border.all(
-                              color: _globalSearch.isNotEmpty
-                                  ? const Color(0xFFCC2331).withValues(alpha: 0.45)
-                                  : const Color(0xFFE4E4E7),
-                              width: _globalSearch.isNotEmpty ? 1.4 : 1,
+                              color: const Color(0xFFE4E4E7),
+                              width: 1,
                             ),
-                            boxShadow: _globalSearch.isNotEmpty
-                                ? [
-                                    BoxShadow(
-                                      color: const Color(0xFFCC2331).withValues(alpha: 0.08),
-                                      blurRadius: 12,
-                                      offset: const Offset(0, 4),
-                                    ),
-                                  ]
-                                : null,
                           ),
                           child: Row(
                             children: [
                               Container(
                                 width: 32,
                                 height: 32,
-                                decoration: BoxDecoration(
-                                  color: _globalSearch.isNotEmpty
-                                      ? const Color(0xFFFDF2F3)
-                                      : Colors.white,
+                                decoration: const BoxDecoration(
+                                  color: Colors.white,
                                   shape: BoxShape.circle,
                                 ),
                                 child: Icon(
@@ -280,7 +264,12 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                                   ),
                                   decoration: const InputDecoration(
                                     isDense: true,
+                                    filled: false,
                                     border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    disabledBorder: InputBorder.none,
+                                    contentPadding: EdgeInsets.zero,
                                     hintText: 'Cari Nama, NIK, No. KK, Dusun...',
                                     hintStyle: TextStyle(
                                       fontSize: 13,

@@ -3,12 +3,11 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 const APP_RELEASE_INFO = {
-  version: '1.10.4',
-  build_number: 18,
+  version: '1.10.5',
+  build_number: 19,
   apk_path: '/downloads/kopdes-lpg.apk',
   changelog: [
-    'Search bar & tampilan hasil pencarian diperbarui dengan modern mobile UI',
-    'Optimasi Gradle daemon & build caching untuk build APK lebih cepat',
+    'Mematikan outline/border fokus pada search bar saat mengetik',
   ],
   force_update: false,
 };
