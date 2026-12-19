@@ -3,11 +3,11 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 const APP_RELEASE_INFO = {
-  version: '1.10.2',
-  build_number: 16,
+  version: '1.10.3',
+  build_number: 17,
   apk_path: '/downloads/kopdes-lpg.apk',
   changelog: [
-    'Tengah header disederhanakan hanya menampilkan nama desa saja (mis. "Pakem")',
+    'Memindahkan navigasi tab ke Bottom Navigation modern mobile UI (floating white pill)',
   ],
   force_update: false,
 };

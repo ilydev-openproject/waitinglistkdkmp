@@ -736,7 +736,7 @@ class _QueuePickupTabState extends State<QueuePickupTab> {
       color: const Color(0xFFCC2331),
       onRefresh: widget.onRefresh,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 16, 14, 28),
+        padding: const EdgeInsets.fromLTRB(14, 16, 14, 96),
         children: [
           // 2x2 KPI Stat Cards (1:1 WaitingListPanel.tsx, hidden during search)
           if (!hasSearch) ...[

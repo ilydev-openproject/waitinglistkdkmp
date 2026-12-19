@@ -392,7 +392,7 @@ class _ApplicantInputTabState extends State<ApplicantInputTab> {
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
       children: [
         if (widget.editingRecord != null)
           Container(

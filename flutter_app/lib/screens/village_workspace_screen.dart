@@ -127,6 +127,8 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F5F7),
+      extendBody: true,
+      bottomNavigationBar: _buildModernBottomNav(),
       body: Column(
         children: [
           // 1:1 Web Header (AppWorkspace.tsx)
@@ -283,36 +285,6 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                             ],
                           ),
                         ),
-                        const SizedBox(height: 10),
-                        // Row 3: 3-Tab Segmented Switcher (exact AppWorkspace.tsx)
-                        Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEFEFF2),
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Row(
-                            children: [
-                              _buildTabButton(
-                                index: 0,
-                                label: 'Antrean',
-                                icon: LucideIcons.clipboardList,
-                              ),
-                              const SizedBox(width: 4),
-                              _buildTabButton(
-                                index: 1,
-                                label: 'Input Warga',
-                                icon: LucideIcons.camera,
-                              ),
-                              const SizedBox(width: 4),
-                              _buildTabButton(
-                                index: 2,
-                                label: 'Konfigurasi',
-                                icon: LucideIcons.settings,
-                              ),
-                            ],
-                          ),
-                        ),
                       ],
                     ),
                   ),
@@ -386,7 +358,50 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
     );
   }
 
-  Widget _buildTabButton({
+  Widget _buildModernBottomNav() {
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(26),
+          border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.08),
+              blurRadius: 24,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            _buildBottomNavItem(
+              index: 0,
+              label: 'Antrean',
+              icon: LucideIcons.clipboardList,
+            ),
+            const SizedBox(width: 4),
+            _buildBottomNavItem(
+              index: 1,
+              label: 'Input Warga',
+              icon: LucideIcons.camera,
+            ),
+            const SizedBox(width: 4),
+            _buildBottomNavItem(
+              index: 2,
+              label: 'Konfigurasi',
+              icon: LucideIcons.settings,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomNavItem({
     required int index,
     required String label,
     required IconData icon,
@@ -397,30 +412,22 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
         onTap: () => setState(() => _tabIndex = index),
         behavior: HitTestBehavior.opaque,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
           decoration: BoxDecoration(
-            color: active ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: active
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.06),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ]
-                : null,
+            color: active ? const Color(0xFFFDF2F3) : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
                 icon,
-                size: 14,
+                size: 18,
                 color: active ? const Color(0xFFCC2331) : const Color(0xFF71717A),
               ),
-              const SizedBox(width: 5),
+              const SizedBox(width: 6),
               Flexible(
                 child: Text(
                   label,
@@ -428,8 +435,8 @@ class _VillageWorkspaceScreenState extends State<VillageWorkspaceScreen> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: active ? const Color(0xFF141416) : const Color(0xFF71717A),
+                    fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                    color: active ? const Color(0xFFCC2331) : const Color(0xFF71717A),
                   ),
                 ),
               ),
