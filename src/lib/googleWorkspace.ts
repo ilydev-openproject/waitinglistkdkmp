@@ -803,7 +803,7 @@ export async function saveApplicantDirect(params: {
   }
 
   const nowStr = formatJakartaTimestamp();
-  const queueCode = editingCode || `${codePrefix}${String(maxSeq + 1).padStart(3, '0')}`;
+  let queueCode = editingCode || `${codePrefix}${String(maxSeq + 1).padStart(3, '0')}`;
 
   const [uploadedKtp, uploadedKk] = await Promise.all([
     params.ktp_base64
@@ -830,6 +830,29 @@ export async function saveApplicantDirect(params: {
   const previewKkFormula = buildSheetImageFormula(linkKk);
   const registeredAt =
     existingRowNumber > 0 && a.registered_at ? String(a.registered_at) : nowStr;
+
+  if (existingRowNumber <= 0 && !editingCode) {
+    // Re-read column A after Drive uploads to avoid duplicate queue_code on concurrent saves
+    try {
+      const colARes = (await googleApiFetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${params.spreadsheetId}/values/${encodeURIComponent(
+          `${SHEET_WAITING_LIST}!A2:A`
+        )}`,
+        accessToken
+      )) as { values?: string[][] };
+      let freshMaxSeq = maxSeq;
+      for (const rowArr of colARes.values || []) {
+        const c = String(rowArr[0] || '');
+        if (c.startsWith(codePrefix)) {
+          const seq = parseInt(c.slice(codePrefix.length), 10);
+          if (!isNaN(seq) && seq > freshMaxSeq) freshMaxSeq = seq;
+        }
+      }
+      queueCode = `${codePrefix}${String(freshMaxSeq + 1).padStart(3, '0')}`;
+    } catch {
+      // Fall back to initial queueCode if quick re-check fails
+    }
+  }
 
   const baseRowValues = [
     queueCode,
