@@ -49,6 +49,7 @@ export function SetupGuidePanel({
   };
 
   const [copied, setCopied] = useState(false);
+  const [copiedPublicLink, setCopiedPublicLink] = useState(false);
   const [testing, setTesting] = useState<'gemini' | 'sheet' | null>(null);
   const [testResult, setTestResult] = useState<{
     target: 'gemini' | 'sheet';
@@ -218,6 +219,60 @@ export function SetupGuidePanel({
           </button>
         </div>
       )}
+
+      {/* 0. LINK PENDAFTARAN MANDIRI WARGA */}
+      <section className="kdkmp-card p-4 sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-sm font-extrabold text-[#141416] sm:text-base">
+              Link Pendaftaran Mandiri Warga
+            </h2>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              Bagikan ke warga: Cek Desil (1–4 prioritas, 6–10 waiting list) → No. WA → KTP &amp; KK → Cetak kartu bukti berlogo Kopdes.
+            </p>
+            <code className="mt-2 inline-block rounded-lg bg-[#F8F8FA] px-2.5 py-1 font-mono text-xs font-bold text-[#CC2331] ring-1 ring-black/[0.06]">
+              /{desaSlug}/daftar
+            </code>
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <a
+              href={`/${encodeURIComponent(desaSlug)}/daftar`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-bold text-[#141416] transition hover:bg-zinc-50"
+            >
+              Buka Halaman
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const fullUrl = `${window.location.origin}/${desaSlug}/daftar`;
+                  await navigator.clipboard.writeText(fullUrl);
+                  setCopiedPublicLink(true);
+                  setTimeout(() => setCopiedPublicLink(false), 2200);
+                } catch {
+                  // ignore
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#CC2331] px-3.5 py-2 text-xs font-extrabold text-white transition hover:bg-[#B01B27]"
+            >
+              {copiedPublicLink ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  Link Tersalin!
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  Salin Link Warga
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </section>
 
       {/* 1. AUTO SETUP GOOGLE SPREADSHEET & DRIVE */}
       <section className="kdkmp-card p-4 sm:p-5">
