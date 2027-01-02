@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, CheckCircle2, Flashlight, Loader2, Sparkles, X } from 'lucide-react';
 import { isValidIndonesianNik, runPureOcrOnInput } from '@/lib/localOcrFallback';
+import { runPaddleOcr } from '@/lib/paddleOcr';
 import type { OcrExtractionResponse } from '@/lib/types';
 
 interface CameraOcrScannerModalProps {
@@ -382,17 +383,28 @@ export function CameraOcrScannerModal({
       }
 
       if (!mountedRef.current) return;
-      setOcrProgressMsg('AI sibuk, beralih ke Pure OCR lokal...');
+      setOcrProgressMsg('AI sibuk, beralih ke PP-OCRv6 lokal...');
 
       try {
-        const fullOcr = await runPureOcrOnInput(
-          mode === 'ktp' ? crispCanvas : null,
-          mode === 'kk' ? crispCanvas : null,
-          (msg) => {
-            if (mountedRef.current) setOcrProgressMsg(msg);
-          },
-          { fastMode: false }
-        );
+        let fullOcr: OcrExtractionResponse;
+        try {
+          fullOcr = await runPaddleOcr(
+            mode === 'ktp' ? dataUrl : null,
+            mode === 'kk' ? dataUrl : null,
+            (msg) => {
+              if (mountedRef.current) setOcrProgressMsg(msg);
+            }
+          );
+        } catch {
+          fullOcr = await runPureOcrOnInput(
+            mode === 'ktp' ? crispCanvas : null,
+            mode === 'kk' ? crispCanvas : null,
+            (msg) => {
+              if (mountedRef.current) setOcrProgressMsg(msg);
+            },
+            { fastMode: false }
+          );
+        }
         if (!mountedRef.current) return;
         const merged = mergeOcrBest(bestOcrRef.current, fullOcr);
         onCaptured({ dataUrl, ocr: merged });

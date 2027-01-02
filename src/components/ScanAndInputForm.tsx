@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { processImageInBrowser, type PreparedImage } from '@/lib/imageUtils';
 import { runLocalOcrFallback } from '@/lib/localOcrFallback';
+import { runPaddleOcr } from '@/lib/paddleOcr';
 import type {
   ApplicantRecord,
   CrossCheckResult,
@@ -392,16 +393,27 @@ export function ScanAndInputForm({
     }
 
     if (!isCurrent()) return;
-    setNote('AI sibuk, membaca dengan Pure OCR lokal...');
+    setNote('AI sibuk, membaca dengan PP-OCRv6 lokal...');
 
     try {
-      const result: OcrExtractionResponse = await runLocalOcrFallback(
-        kind === 'ktp' ? dataUrl : null,
-        kind === 'kk' ? dataUrl : null,
-        (msg) => {
-          if (isCurrent()) setNote(msg);
-        }
-      );
+      let result: OcrExtractionResponse;
+      try {
+        result = await runPaddleOcr(
+          kind === 'ktp' ? dataUrl : null,
+          kind === 'kk' ? dataUrl : null,
+          (msg) => {
+            if (isCurrent()) setNote(msg);
+          }
+        );
+      } catch {
+        result = await runLocalOcrFallback(
+          kind === 'ktp' ? dataUrl : null,
+          kind === 'kk' ? dataUrl : null,
+          (msg) => {
+            if (isCurrent()) setNote(msg);
+          }
+        );
+      }
 
       if (!isCurrent()) return;
       mergeExtraction(kind, result);
@@ -433,16 +445,27 @@ export function ScanAndInputForm({
       kind === 'ktp' ? ktpScanReqId.current === reqId : kkScanReqId.current === reqId;
 
     setStatus('scanning');
-    setNote('Membaca Pure OCR lokal...');
+    setNote('Membaca PP-OCRv6 lokal...');
 
     try {
-      const result: OcrExtractionResponse = await runLocalOcrFallback(
-        kind === 'ktp' ? dataUrl : null,
-        kind === 'kk' ? dataUrl : null,
-        (msg) => {
-          if (isCurrent()) setNote(msg);
-        }
-      );
+      let result: OcrExtractionResponse;
+      try {
+        result = await runPaddleOcr(
+          kind === 'ktp' ? dataUrl : null,
+          kind === 'kk' ? dataUrl : null,
+          (msg) => {
+            if (isCurrent()) setNote(msg);
+          }
+        );
+      } catch {
+        result = await runLocalOcrFallback(
+          kind === 'ktp' ? dataUrl : null,
+          kind === 'kk' ? dataUrl : null,
+          (msg) => {
+            if (isCurrent()) setNote(msg);
+          }
+        );
+      }
 
       if (!isCurrent()) return;
       mergeExtraction(kind, result);
