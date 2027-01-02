@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -18,6 +18,7 @@ import {
   Printer,
   RotateCcw,
   ShieldCheck,
+  Trash2,
   X,
 } from 'lucide-react';
 import { CekDesilWidget } from './CekDesilWidget';
@@ -60,6 +61,25 @@ interface RegistrationReceipt {
 }
 
 type Step = 1 | 2 | 3 | 4;
+
+interface SavedDraft {
+  step: Step;
+  nik: string;
+  desil: string;
+  desilChecked: boolean;
+  noWa: string;
+  ktpDataUrl: string;
+  kkDataUrl: string;
+  namaLengkap: string;
+  noKk: string;
+  alamat: string;
+  rt: string;
+  rw: string;
+  ktpFields: KtpFields | null;
+  kkFields: KkFields | null;
+  members: KkMember[];
+  ocrSource: string;
+}
 
 interface PublicDesilBanner {
   isPriority: boolean;
@@ -147,6 +167,7 @@ function formatJamIndo(iso?: string): string {
 
 export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) {
   const [showWelcome, setShowWelcome] = useState(true);
+  const [hydrated, setHydrated] = useState(false);
   const [step, setStep] = useState<Step>(1);
 
   // Step 1: Cek Desil
@@ -182,6 +203,99 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
   const ktpGalleryRef = useRef<HTMLInputElement>(null);
   const kkGalleryRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+
+  // Simpan draf pendaftaran (termasuk foto KTP/KK) agar tidak hilang saat reload
+  const draftKey = `kdkmp_selfregister_draft_${village.slug}`;
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(draftKey);
+      if (raw) {
+        const d = JSON.parse(raw) as Partial<SavedDraft>;
+        if (d && typeof d === 'object') {
+          if (d.step && d.step >= 1 && d.step <= 3) setStep(d.step);
+          if (typeof d.nik === 'string') setNik(d.nik);
+          if (typeof d.desil === 'string') setDesil(d.desil);
+          if (typeof d.desilChecked === 'boolean') setDesilChecked(d.desilChecked);
+          if (typeof d.noWa === 'string') setNoWa(d.noWa);
+          if (typeof d.ktpDataUrl === 'string') setKtpDataUrl(d.ktpDataUrl);
+          if (typeof d.kkDataUrl === 'string') setKkDataUrl(d.kkDataUrl);
+          if (typeof d.namaLengkap === 'string') setNamaLengkap(d.namaLengkap);
+          if (typeof d.noKk === 'string') setNoKk(d.noKk);
+          if (typeof d.alamat === 'string') setAlamat(d.alamat);
+          if (typeof d.rt === 'string') setRt(d.rt);
+          if (typeof d.rw === 'string') setRw(d.rw);
+          if (d.ktpFields) setKtpFields(d.ktpFields);
+          if (d.kkFields) setKkFields(d.kkFields);
+          if (Array.isArray(d.members)) setMembers(d.members);
+          if (typeof d.ocrSource === 'string') setOcrSource(d.ocrSource);
+          setShowWelcome(false);
+        }
+      }
+    } catch {
+      // abaikan draf rusak
+    }
+    setHydrated(true);
+  }, [draftKey]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      if (receipt || step === 4) {
+        window.localStorage.removeItem(draftKey);
+        return;
+      }
+      const draft: SavedDraft = {
+        step,
+        nik,
+        desil,
+        desilChecked,
+        noWa,
+        ktpDataUrl,
+        kkDataUrl,
+        namaLengkap,
+        noKk,
+        alamat,
+        rt,
+        rw,
+        ktpFields,
+        kkFields,
+        members,
+        ocrSource,
+      };
+      try {
+        window.localStorage.setItem(draftKey, JSON.stringify(draft));
+      } catch {
+        // Kuota penuh: simpan tanpa foto agar data teks tetap aman
+        window.localStorage.setItem(
+          draftKey,
+          JSON.stringify({ ...draft, ktpDataUrl: '', kkDataUrl: '' }),
+        );
+      }
+    } catch {
+      // abaikan bila storage tidak tersedia
+    }
+  }, [
+    hydrated,
+    draftKey,
+    receipt,
+    step,
+    nik,
+    desil,
+    desilChecked,
+    noWa,
+    ktpDataUrl,
+    kkDataUrl,
+    namaLengkap,
+    noKk,
+    alamat,
+    rt,
+    rw,
+    ktpFields,
+    kkFields,
+    members,
+    ocrSource,
+  ]);
 
   const cleanNik = digitsOnly(nik);
   const cleanWa = normalizePhone(noWa);
@@ -248,11 +362,74 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
   const handleKtpCaptured = (dataUrl: string, result: KtpScanResult) => {
     setScanTarget(null);
     applyKtp(dataUrl, result.ktp);
+    if (!result.ready) {
+      setOcrMsg({
+        ok: false,
+        text: 'Foto KTP terambil, tapi teks belum terbaca lengkap. Periksa dan lengkapi data manual.',
+      });
+    }
   };
 
   const handleKkCaptured = (dataUrl: string, result: KkScanResult) => {
     setScanTarget(null);
     applyKk(dataUrl, result.kk, result.anggota);
+    if (!result.ready) {
+      setOcrMsg({
+        ok: false,
+        text: 'Foto KK terambil, tapi teks belum terbaca lengkap. Periksa dan lengkapi data manual.',
+      });
+    }
+  };
+
+  const handleManualCapture = (kind: 'ktp' | 'kk', dataUrl: string) => {
+    setScanTarget(null);
+    setErrorMsg('');
+    setOcrMsg(null);
+    setScanningOcr(true);
+    if (kind === 'ktp') setKtpDataUrl(dataUrl);
+    else setKkDataUrl(dataUrl);
+    void (async () => {
+      try {
+        if (kind === 'ktp') {
+          const result = await scanKtpImage(dataUrl);
+          applyKtp(dataUrl, result.ktp);
+          if (!result.ready) {
+            setOcrMsg({
+              ok: false,
+              text: 'Foto KTP terambil, tapi teks belum terbaca lengkap. Periksa dan lengkapi data manual.',
+            });
+          }
+        } else {
+          const result = await scanKkImage(dataUrl);
+          applyKk(dataUrl, result.kk, result.anggota);
+          if (!result.ready) {
+            setOcrMsg({
+              ok: false,
+              text: 'Foto KK terambil, tapi teks belum terbaca lengkap. Periksa dan lengkapi data manual.',
+            });
+          }
+        }
+      } catch (err) {
+        setOcrMsg({
+          ok: false,
+          text: err instanceof Error ? err.message : 'Gagal membaca foto. Silakan isi manual.',
+        });
+      } finally {
+        setScanningOcr(false);
+      }
+    })();
+  };
+
+  const hapusFotoKtp = () => {
+    setKtpDataUrl('');
+    setOcrMsg(null);
+    if (ktpGalleryRef.current) ktpGalleryRef.current.value = '';
+  };
+
+  const hapusFotoKk = () => {
+    setKkDataUrl('');
+    setOcrMsg(null);
+    if (kkGalleryRef.current) kkGalleryRef.current.value = '';
   };
 
   const handleSelectPhoto = async (kind: 'ktp' | 'kk', file?: File | null) => {
@@ -398,6 +575,11 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
     setOcrMsg(null);
     setErrorMsg('');
     setReceipt(null);
+    try {
+      window.localStorage.removeItem(draftKey);
+    } catch {
+      // ignore
+    }
     scrollTopSmooth();
   };
 
@@ -868,11 +1050,23 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
                   )}
                 </div>
                 {ktpDataUrl ? (
-                  <img
-                    src={ktpDataUrl}
-                    alt="Preview KTP"
-                    className="h-44 w-full rounded-xl border border-zinc-200 bg-white object-cover"
-                  />
+                  <button
+                    type="button"
+                    onClick={hapusFotoKtp}
+                    title="Ketuk untuk hapus foto KTP"
+                    aria-label="Hapus foto KTP"
+                    className="group relative block w-full overflow-hidden rounded-xl border border-zinc-200 bg-white"
+                  >
+                    <img
+                      src={ktpDataUrl}
+                      alt="Preview KTP"
+                      className="h-44 w-full object-cover"
+                    />
+                    <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-white">
+                      <Trash2 className="h-3 w-3" />
+                      Ketuk untuk hapus
+                    </span>
+                  </button>
                 ) : (
                   <div className="flex h-32 flex-col items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-400">
                     <FileImage className="h-7 w-7" />
@@ -912,11 +1106,23 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
                   )}
                 </div>
                 {kkDataUrl ? (
-                  <img
-                    src={kkDataUrl}
-                    alt="Preview KK"
-                    className="h-44 w-full rounded-xl border border-zinc-200 bg-white object-cover"
-                  />
+                  <button
+                    type="button"
+                    onClick={hapusFotoKk}
+                    title="Ketuk untuk hapus foto KK"
+                    aria-label="Hapus foto KK"
+                    className="group relative block w-full overflow-hidden rounded-xl border border-zinc-200 bg-white"
+                  >
+                    <img
+                      src={kkDataUrl}
+                      alt="Preview KK"
+                      className="h-44 w-full object-cover"
+                    />
+                    <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-white">
+                      <Trash2 className="h-3 w-3" />
+                      Ketuk untuk hapus
+                    </span>
+                  </button>
                 ) : (
                   <div className="flex h-32 flex-col items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-400">
                     <FileImage className="h-7 w-7" />
@@ -1095,6 +1301,7 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
             onClose={() => setScanTarget(null)}
             onKtpCaptured={handleKtpCaptured}
             onKkCaptured={handleKkCaptured}
+            onManualCapture={handleManualCapture}
           />
         )}
 
