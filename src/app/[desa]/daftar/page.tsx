@@ -1,10 +1,9 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { PublicSelfRegister } from '@/components/PublicSelfRegister';
+import { RegistrationGate } from '@/components/RegistrationGate';
 import { getResolvedVillageConfig } from '@/villages';
 
 export const dynamic = 'force-dynamic';
-
 export async function generateMetadata({
   params,
 }: {
@@ -33,7 +32,7 @@ export default async function PublicRegisterPage({
   }
 
   return (
-    <PublicSelfRegister
+    <RegistrationGate
       village={{
         slug: village.slug,
         kopdes_name: village.kopdesName,
