@@ -354,7 +354,7 @@ function rowsToObjects(rows: string[][]): Array<Record<string, string> & { _rowN
 async function fetchBothSheetValues(accessToken: string, spreadsheetId: string) {
   const url =
     `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchGet` +
-    `?ranges=${encodeURIComponent(`${SHEET_WAITING_LIST}!A1:AJ`)}` +
+    `?ranges=${encodeURIComponent(`${SHEET_WAITING_LIST}!A1:AO`)}` +
     `&ranges=${encodeURIComponent(`${SHEET_ANGGOTA_KK}!A1:Q`)}` +
     `&valueRenderOption=FORMATTED_VALUE`;
   const data = await googleApiFetch(url, accessToken);
