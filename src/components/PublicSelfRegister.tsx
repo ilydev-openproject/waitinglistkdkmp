@@ -328,10 +328,10 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
     }
   };
 
-  const applyKtp = (dataUrl: string, ktp: KtpFields) => {
+  const applyKtp = (dataUrl: string, ktp: KtpFields, source = 'ppocrv6-local') => {
     setKtpDataUrl(dataUrl);
     setKtpFields(ktp);
-    setOcrSource('ppocrv6-local');
+    setOcrSource(source);
     if (ktp.nama_lengkap) setNamaLengkap(upperText(ktp.nama_lengkap));
     if (ktp.alamat) setAlamat(upperText(ktp.alamat));
     if (ktp.rt) setRt(digitsOnly(ktp.rt).slice(0, 3));
@@ -343,10 +343,15 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
     });
   };
 
-  const applyKk = (dataUrl: string, kk: KkFields, anggota: KkMember[]) => {
+  const applyKk = (
+    dataUrl: string,
+    kk: KkFields,
+    anggota: KkMember[],
+    source = 'ppocrv6-local'
+  ) => {
     setKkDataUrl(dataUrl);
     setKkFields(kk);
-    setOcrSource('ppocrv6-local');
+    setOcrSource(source);
     if (kk.no_kk) setNoKk(digitsOnly(kk.no_kk));
     if (kk.alamat && !ktpFields?.alamat) setAlamat((prev) => prev || upperText(kk.alamat));
     if (kk.rt && !ktpFields?.rt) setRt((prev) => prev || digitsOnly(kk.rt).slice(0, 3));
@@ -359,9 +364,94 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
     });
   };
 
+  const scanDocumentFast = async (kind: 'ktp' | 'kk', dataUrl: string) => {
+    setScanningOcr(true);
+    setErrorMsg('');
+    setOcrMsg(null);
+    if (kind === 'ktp') setKtpDataUrl(dataUrl);
+    else setKkDataUrl(dataUrl);
+
+    try {
+      // Jalur cepat: Gemini OCR server (0 MB download, ~1-2 detik)
+      if (village.gemini_configured) {
+        try {
+          const res = await fetch('/api/public/ocr', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              desa: village.slug,
+              ktp_image: kind === 'ktp' ? dataUrl : undefined,
+              kk_image: kind === 'kk' ? dataUrl : undefined,
+            }),
+          });
+          const data = await res.json();
+          if (res.ok && data?.ok) {
+            if (kind === 'ktp') {
+              const ktp = (data.ktp || {}) as KtpFields;
+              applyKtp(dataUrl, ktp, String(data.source || 'gemini'));
+              if (!ktp.nama_lengkap) {
+                setOcrMsg({
+                  ok: false,
+                  text: 'Foto KTP terambil, tetapi nama belum terbaca jelas. Silakan lengkapi manual.',
+                });
+              }
+            } else {
+              const kk = (data.kk || {}) as KkFields;
+              const anggota = Array.isArray(data.anggota_keluarga)
+                ? (data.anggota_keluarga as KkMember[])
+                : [];
+              applyKk(dataUrl, kk, anggota, String(data.source || 'gemini'));
+              if (!kk.no_kk) {
+                setOcrMsg({
+                  ok: false,
+                  text: 'Foto KK terambil, tetapi No. KK belum terbaca jelas. Silakan lengkapi manual.',
+                });
+              }
+            }
+            return;
+          }
+        } catch {
+          // Lanjut ke fallback PP-OCRv6 lokal
+        }
+      }
+
+      // Fallback: PP-OCRv6 lokal di browser
+      if (kind === 'ktp') {
+        const result = await scanKtpImage(dataUrl);
+        applyKtp(dataUrl, result.ktp, 'ppocrv6-local');
+        if (!result.ready) {
+          setOcrMsg({
+            ok: false,
+            text: result.ktp.nama_lengkap
+              ? 'Sebagian data KTP terbaca. Mohon lengkapi sisanya secara manual.'
+              : 'Foto KTP terambil, tapi teks belum terbaca lengkap. Periksa dan lengkapi data manual.',
+          });
+        }
+      } else {
+        const result = await scanKkImage(dataUrl);
+        applyKk(dataUrl, result.kk, result.anggota, 'ppocrv6-local');
+        if (!result.ready) {
+          setOcrMsg({
+            ok: false,
+            text: result.kk.no_kk
+              ? 'Sebagian data KK terbaca. Mohon lengkapi sisanya secara manual.'
+              : 'Foto KK terambil, tapi teks belum terbaca lengkap. Periksa dan lengkapi data manual.',
+          });
+        }
+      }
+    } catch (err) {
+      setOcrMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Gagal membaca foto. Silakan isi manual.',
+      });
+    } finally {
+      setScanningOcr(false);
+    }
+  };
+
   const handleKtpCaptured = (dataUrl: string, result: KtpScanResult) => {
     setScanTarget(null);
-    applyKtp(dataUrl, result.ktp);
+    applyKtp(dataUrl, result.ktp, 'ppocrv6-local');
     if (!result.ready) {
       setOcrMsg({
         ok: false,
@@ -372,7 +462,7 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
 
   const handleKkCaptured = (dataUrl: string, result: KkScanResult) => {
     setScanTarget(null);
-    applyKk(dataUrl, result.kk, result.anggota);
+    applyKk(dataUrl, result.kk, result.anggota, 'ppocrv6-local');
     if (!result.ready) {
       setOcrMsg({
         ok: false,
@@ -383,41 +473,7 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
 
   const handleManualCapture = (kind: 'ktp' | 'kk', dataUrl: string) => {
     setScanTarget(null);
-    setErrorMsg('');
-    setOcrMsg(null);
-    setScanningOcr(true);
-    if (kind === 'ktp') setKtpDataUrl(dataUrl);
-    else setKkDataUrl(dataUrl);
-    void (async () => {
-      try {
-        if (kind === 'ktp') {
-          const result = await scanKtpImage(dataUrl);
-          applyKtp(dataUrl, result.ktp);
-          if (!result.ready) {
-            setOcrMsg({
-              ok: false,
-              text: 'Foto KTP terambil, tapi teks belum terbaca lengkap. Periksa dan lengkapi data manual.',
-            });
-          }
-        } else {
-          const result = await scanKkImage(dataUrl);
-          applyKk(dataUrl, result.kk, result.anggota);
-          if (!result.ready) {
-            setOcrMsg({
-              ok: false,
-              text: 'Foto KK terambil, tapi teks belum terbaca lengkap. Periksa dan lengkapi data manual.',
-            });
-          }
-        }
-      } catch (err) {
-        setOcrMsg({
-          ok: false,
-          text: err instanceof Error ? err.message : 'Gagal membaca foto. Silakan isi manual.',
-        });
-      } finally {
-        setScanningOcr(false);
-      }
-    })();
+    void scanDocumentFast(kind, dataUrl);
   };
 
   const hapusFotoKtp = () => {
@@ -436,39 +492,14 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
     if (!file) return;
     setErrorMsg('');
     setOcrMsg(null);
-    setScanningOcr(true);
     try {
       const prepared = await processImageInBrowser(file, 0, 1200, 0.78);
-      if (kind === 'ktp') {
-        setKtpDataUrl(prepared.dataUrl);
-        const result = await scanKtpImage(prepared.dataUrl);
-        if (result.ready) {
-          applyKtp(prepared.dataUrl, result.ktp);
-        } else {
-          setOcrMsg({
-            ok: false,
-            text: 'Foto KTP belum terbaca jelas. Coba scan ulang dengan kamera atau isi manual.',
-          });
-        }
-      } else {
-        setKkDataUrl(prepared.dataUrl);
-        const result = await scanKkImage(prepared.dataUrl);
-        if (result.ready) {
-          applyKk(prepared.dataUrl, result.kk, result.anggota);
-        } else {
-          setOcrMsg({
-            ok: false,
-            text: 'Foto KK belum terbaca jelas. Coba scan ulang dengan kamera atau isi manual.',
-          });
-        }
-      }
+      await scanDocumentFast(kind, prepared.dataUrl);
     } catch (err) {
       setOcrMsg({
         ok: false,
-        text: err instanceof Error ? err.message : 'Gagal membaca foto. Silakan isi manual.',
+        text: err instanceof Error ? err.message : 'Gagal memproses foto. Silakan isi manual.',
       });
-    } finally {
-      setScanningOcr(false);
     }
   };
 
@@ -1298,6 +1329,7 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
           <DocumentScanCamera
             key={scanTarget}
             kind={scanTarget}
+            autoScan={!village.gemini_configured}
             onClose={() => setScanTarget(null)}
             onKtpCaptured={handleKtpCaptured}
             onKkCaptured={handleKkCaptured}

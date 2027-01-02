@@ -108,7 +108,7 @@ async function recognizeToText(
 ): Promise<string> {
   const blob = await dataUrlToBlob(dataUrl);
   const results = await ocr.predict(blob, {
-    textDetLimitSideLen: 1280,
+    textDetLimitSideLen: 960,
     textDetLimitType: 'max',
     textDetBoxThresh: 0.5,
     textDetUnclipRatio: 1.6,

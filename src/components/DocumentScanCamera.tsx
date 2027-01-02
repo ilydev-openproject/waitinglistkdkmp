@@ -11,6 +11,8 @@ import {
 
 interface DocumentScanCameraProps {
   kind: 'ktp' | 'kk';
+  /** When false, skip loading the heavy 56MB on-device OCR model (use fast server OCR after capture). */
+  autoScan?: boolean;
   onClose: () => void;
   onKtpCaptured: (dataUrl: string, result: KtpScanResult) => void;
   onKkCaptured: (dataUrl: string, result: KkScanResult) => void;
@@ -35,6 +37,7 @@ const SCAN_INTERVAL_MS = 800;
  */
 export function DocumentScanCamera({
   kind,
+  autoScan = true,
   onClose,
   onKtpCaptured,
   onKkCaptured,
@@ -137,7 +140,11 @@ export function DocumentScanCamera({
       await video.play().catch(() => {});
       setStarting(false);
       setLive(true);
-      setStatus('Arahkan dokumen ke dalam frame. Foto otomatis saat terbaca.');
+      setStatus(
+        autoScan
+          ? 'Arahkan dokumen ke dalam frame. Foto otomatis saat terbaca.'
+          : `Posisikan ${label} di dalam kotak, lalu tekan Ambil Foto.`
+      );
     } catch {
       setStarting(false);
       setLive(false);
@@ -145,7 +152,7 @@ export function DocumentScanCamera({
         'Kamera tidak bisa dibuka. Izinkan akses kamera di browser, lalu coba lagi. Anda juga bisa memakai tombol Galeri.'
       );
     }
-  }, []);
+  }, [autoScan, label]);
 
   useEffect(() => {
     void startCamera();
@@ -176,7 +183,13 @@ export function DocumentScanCamera({
       window.removeEventListener('popstate', onPop);
       if (historyPushedRef.current) {
         historyPushedRef.current = false;
-        window.history.back();
+        try {
+          if (window.history.state?.scanCamera) {
+            window.history.back();
+          }
+        } catch {
+          // ignore
+        }
       }
     };
   }, [stopCamera]);
@@ -209,25 +222,19 @@ export function DocumentScanCamera({
     return canvas.toDataURL('image/jpeg', 0.85);
   }, []);
 
-  const finish = (
+  const finishAndClose = (
     frameUrl: string,
     result: KtpScanResult | KkScanResult
   ) => {
     if (doneRef.current) return;
     doneRef.current = true;
-    setStatus('Terbaca! Mengisi data otomatis...');
-    // Ambil foto resolusi lebih tinggi dari frame saat ini.
-    const photo = captureFrame(PHOTO_FRAME_SIDE) || frameUrl;
+    // Tutup dulu jendela kamera, baru proses data.
     stopCamera();
-    try {
-      if (kind === 'ktp') {
-        callbacksRef.current.onKtpCaptured(photo, result as KtpScanResult);
-      } else {
-        callbacksRef.current.onKkCaptured(photo, result as KkScanResult);
-      }
-    } finally {
-      // Pastikan jendela kamera selalu tertutup setelah foto diambil.
-      callbacksRef.current.onClose();
+    callbacksRef.current.onClose();
+    if (kind === 'ktp') {
+      callbacksRef.current.onKtpCaptured(frameUrl, result as KtpScanResult);
+    } else {
+      callbacksRef.current.onKkCaptured(frameUrl, result as KkScanResult);
     }
   };
 
@@ -236,13 +243,10 @@ export function DocumentScanCamera({
     const photo = captureFrame(PHOTO_FRAME_SIDE);
     if (!photo) return;
     doneRef.current = true;
-    setStatus('Foto diambil. Membaca data...');
+    // Tutup dulu jendela kamera, baru proses data.
     stopCamera();
-    try {
-      callbacksRef.current.onManualCapture(kind, photo);
-    } finally {
-      callbacksRef.current.onClose();
-    }
+    callbacksRef.current.onClose();
+    callbacksRef.current.onManualCapture(kind, photo);
   };
 
   const ktpScore = (r: KtpScanResult) =>
@@ -264,7 +268,7 @@ export function DocumentScanCamera({
   };
 
   useEffect(() => {
-    if (!live) return;
+    if (!live || !autoScan) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -283,7 +287,7 @@ export function DocumentScanCamera({
                 const result = await scanKtpImage(frameUrl);
                 if (cancelled || doneRef.current) return;
                 if (result.ready) {
-                  finish(frameUrl, result);
+                  finishAndClose(frameUrl, result);
                   return;
                 }
                 attemptsRef.current += 1;
@@ -300,7 +304,7 @@ export function DocumentScanCamera({
                 const result = await scanKkImage(frameUrl);
                 if (cancelled || doneRef.current) return;
                 if (result.ready) {
-                  finish(frameUrl, result);
+                  finishAndClose(frameUrl, result);
                   return;
                 }
                 attemptsRef.current += 1;
@@ -321,7 +325,7 @@ export function DocumentScanCamera({
                     : kkScore(best.result as KkScanResult);
                 const threshold = kind === 'ktp' ? 3 : 2;
                 if (bestScore >= threshold) {
-                  finish(best.frameUrl, best.result);
+                  finishAndClose(best.frameUrl, best.result);
                   return;
                 }
               }
@@ -349,11 +353,24 @@ export function DocumentScanCamera({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [live, kind, captureFrame, stopCamera, updateFrame]);
+  }, [live, autoScan, kind, captureFrame, stopCamera, updateFrame]);
+
+  const popHistorySafely = () => {
+    if (!historyPushedRef.current) return;
+    historyPushedRef.current = false;
+    try {
+      if (window.history.state?.scanCamera) {
+        window.history.back();
+      }
+    } catch {
+      // ignore
+    }
+  };
 
   const handleClose = () => {
     doneRef.current = true;
     stopCamera();
+    popHistorySafely();
     onClose();
   };
 
@@ -440,22 +457,23 @@ export function DocumentScanCamera({
       {/* Footer status */}
       <div className="space-y-2 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 text-center">
         <p className="flex items-center justify-center gap-2 text-xs font-bold text-white">
-          {live && <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />}
+          {live && autoScan && <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />}
           {status}
         </p>
-        {hint && live && <p className="text-[11px] text-white/65">{hint}</p>}
+        {hint && live && autoScan && <p className="text-[11px] text-white/65">{hint}</p>}
         <button
           type="button"
           onClick={handleManual}
           disabled={!live}
-          className="mx-auto flex min-h-[48px] w-full max-w-xs touch-manipulation items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 text-sm font-extrabold text-white transition active:scale-[0.98] disabled:opacity-50"
+          className="mx-auto flex min-h-[52px] w-full max-w-xs touch-manipulation items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 text-sm font-extrabold text-white shadow-lg shadow-emerald-500/25 transition active:scale-[0.98] disabled:opacity-50"
         >
           <Camera className="h-5 w-5" />
-          Ambil Foto Sekarang
+          Ambil Foto {kind === 'ktp' ? 'KTP' : 'KK'}
         </button>
-        <p className="text-[10px] text-white/45">
-          Pemindaian memakai PP-OCRv6 di HP (tanpa AI). Pemindaian pertama memuat mesin OCR,
-          tunggu sebentar.
+        <p className="text-[10px] text-white/50">
+          {autoScan
+            ? 'Pemindaian memakai PP-OCRv6 di HP (tanpa AI). Pemindaian pertama memuat mesin OCR.'
+            : 'Kamera cepat aktif — data dibaca otomatis setelah foto diambil.'}
         </p>
       </div>
     </div>
