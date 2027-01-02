@@ -4,6 +4,7 @@ import { readJsonBody, RequestBodyError, validateImageData } from '@/lib/request
 import { saveApplicantToSheet } from '@/lib/sheets';
 import type { ApplicantRecord, KkMember } from '@/lib/types';
 import {
+  checkVillageResidency,
   cleanText,
   digitsOnly,
   isValid16Digit,
@@ -89,23 +90,41 @@ export async function POST(req: Request) {
         { status: 422 }
       );
     }
-    if (!noHp || noHp.length < 9 || noHp.length > 16) {
+    if (!noHp || !/^08\d{8,12}$/.test(noHp)) {
       return NextResponse.json(
-        { ok: false, error: 'Nomor WhatsApp aktif wajib diisi dengan benar (minimal 9 digit).' },
+        {
+          ok: false,
+          error: 'Nomor WhatsApp aktif tidak valid (harus diawali 08 dan terdiri dari 10–14 digit).',
+        },
         { status: 422 }
       );
     }
-    if (!namaLengkap) {
+    if (!namaLengkap || namaLengkap.length < 3) {
       return NextResponse.json(
-        { ok: false, error: 'Nama lengkap wajib diisi sesuai KTP.' },
+        { ok: false, error: 'Nama lengkap wajib diisi minimal 3 huruf sesuai KTP.' },
         { status: 422 }
       );
     }
-    if (noKk && !isValid16Digit(noKk)) {
+    if (!noKk || !isValid16Digit(noKk)) {
       return NextResponse.json(
-        { ok: false, error: 'No. KK harus tepat 16 digit angka.' },
+        { ok: false, error: 'Nomor Kartu Keluarga (KK) wajib tepat 16 digit angka.' },
         { status: 422 }
       );
+    }
+
+    const rawDesa = upperText(raw.desa_kelurahan);
+    if (rawDesa) {
+      const residency = checkVillageResidency(rawDesa, village.desa);
+      if (residency.status === 'non_resident') {
+        return NextResponse.json(
+          {
+            ok: false,
+            code: 'NON_RESIDENT',
+            error: `Pendaftaran ini khusus warga Desa ${village.desa}. Data KTP/KK terbaca Desa/Kelurahan "${residency.actualDesa}".`,
+          },
+          { status: 422 }
+        );
+      }
     }
 
     const ktpBase64 = typeof body?.ktp_base64 === 'string' ? body.ktp_base64 : '';

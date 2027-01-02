@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { CekDesilWidget } from './CekDesilWidget';
 import { DocumentScanCamera } from './DocumentScanCamera';
+import { LoadingProgressPopup } from './LoadingProgressPopup';
 import { processImageInBrowser } from '@/lib/imageUtils';
 import {
   scanKkImage,
@@ -31,7 +32,15 @@ import {
   type KtpScanResult,
 } from '@/lib/paddleOcr';
 import { normalizeDesil } from '@/lib/desil';
-import { digitsOnly, isValid16Digit, normalizePhone, upperText } from '@/lib/validators';
+import {
+  checkKtpKkDiscrepancies,
+  checkVillageResidency,
+  digitsOnly,
+  isValid16Digit,
+  normalizePhone,
+  upperText,
+  validateNikInfo,
+} from '@/lib/validators';
 import type { KkFields, KkMember, KtpFields } from '@/lib/types';
 
 export interface PublicVillageInfo {
@@ -299,7 +308,48 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
 
   const cleanNik = digitsOnly(nik);
   const cleanWa = normalizePhone(noWa);
+  const isWaValid = /^08\d{8,12}$/.test(cleanWa);
+  const nikInfo = useMemo(() => validateNikInfo(cleanNik), [cleanNik]);
   const desilBanner = useMemo(() => getPublicDesilBanner(desil), [desil]);
+
+  // Validasi domisili desa dari hasil scan KTP/KK
+  const detectedDesa = upperText(ktpFields?.desa_kelurahan || kkFields?.desa_kelurahan || '');
+  const residencyCheck = useMemo(
+    () => checkVillageResidency(detectedDesa, village.desa),
+    [detectedDesa, village.desa]
+  );
+
+  // Cek apakah NIK di KTP berbeda dengan NIK yang dicek Desil
+  const scannedKtpNik = digitsOnly(ktpFields?.nik || '');
+  const nikMismatch =
+    isValid16Digit(cleanNik) && isValid16Digit(scannedKtpNik) && scannedKtpNik !== cleanNik;
+
+  // Cek kecocokan silang KTP & KK
+  const ktpKkCheck = useMemo(
+    () =>
+      checkKtpKkDiscrepancies({
+        ktp: {
+          nik: scannedKtpNik || cleanNik,
+          nama_lengkap: namaLengkap,
+          jenis_kelamin: ktpFields?.jenis_kelamin || '',
+          tanggal_lahir: ktpFields?.tanggal_lahir || '',
+          alamat,
+          rt,
+          rw,
+          desa_kelurahan: detectedDesa || village.desa,
+        },
+        kkMeta: kkFields
+          ? {
+              alamat: kkFields.alamat,
+              rt: kkFields.rt,
+              rw: kkFields.rw,
+              desa_kelurahan: kkFields.desa_kelurahan,
+            }
+          : null,
+        members,
+      }),
+    [scannedKtpNik, cleanNik, namaLengkap, ktpFields, alamat, rt, rw, detectedDesa, village.desa, kkFields, members]
+  );
   const extraOcrData = useMemo<Record<string, unknown>>(() => {
     const ktp = ktpFields;
     const kk = kkFields;
@@ -510,27 +560,52 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
     if (!isValid16Digit(cleanNik)) {
       setErrorMsg('NIK wajib tepat 16 digit angka.');
       setStep(1);
+      scrollTopSmooth();
       return;
     }
-    if (!cleanWa || cleanWa.length < 9) {
-      setErrorMsg('Nomor WhatsApp aktif wajib diisi (minimal 9 digit).');
+    if (!/^08\d{8,12}$/.test(cleanWa)) {
+      setErrorMsg('Nomor WhatsApp aktif tidak valid (diawali 08, panjang 10–14 digit).');
       setStep(2);
+      scrollTopSmooth();
       return;
     }
     if (!ktpDataUrl) {
       setErrorMsg('Foto KTP wajib diunggah.');
+      scrollTopSmooth();
       return;
     }
     if (!kkDataUrl) {
       setErrorMsg('Foto Kartu Keluarga (KK) wajib diunggah.');
+      scrollTopSmooth();
       return;
     }
-    if (!namaLengkap.trim()) {
-      setErrorMsg('Nama lengkap sesuai KTP wajib diisi.');
+    if (residencyCheck.status === 'non_resident') {
+      setErrorMsg(
+        `Pendaftaran ini khusus warga Desa ${village.desa}. KTP/KK terbaca Desa/Kelurahan "${residencyCheck.actualDesa}".`
+      );
+      scrollTopSmooth();
       return;
     }
-    if (noKk && !isValid16Digit(digitsOnly(noKk))) {
-      setErrorMsg('No. KK harus tepat 16 digit angka (atau kosongkan jika belum terbaca).');
+    if (nikMismatch) {
+      setErrorMsg(
+        `NIK pada foto KTP (${scannedKtpNik}) berbeda dengan NIK cek desil (${cleanNik}). Pastikan menggunakan KTP milik sendiri.`
+      );
+      scrollTopSmooth();
+      return;
+    }
+    if (!namaLengkap.trim() || namaLengkap.trim().length < 3) {
+      setErrorMsg('Nama lengkap sesuai KTP wajib diisi (minimal 3 huruf).');
+      scrollTopSmooth();
+      return;
+    }
+    if (!isValid16Digit(digitsOnly(noKk))) {
+      setErrorMsg('Nomor Kartu Keluarga (KK) wajib tepat 16 digit angka.');
+      scrollTopSmooth();
+      return;
+    }
+    if (!digitsOnly(rt) || !digitsOnly(rw)) {
+      setErrorMsg('RT dan RW wajib diisi sesuai KTP/KK.');
+      scrollTopSmooth();
       return;
     }
 
@@ -868,6 +943,15 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
                   placeholder="331801xxxxxxxxxx"
                   className="kdkmp-field min-h-[52px] font-mono text-lg font-bold tracking-wider"
                 />
+                {cleanNik.length > 0 && (
+                  <p
+                    className={`mt-1.5 text-[11px] font-semibold ${
+                      nikInfo.valid ? 'text-emerald-700' : 'text-zinc-500'
+                    }`}
+                  >
+                    {nikInfo.hint}
+                  </p>
+                )}
               </div>
 
               <CekDesilWidget
@@ -997,8 +1081,20 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
                   placeholder="081234567890"
                   className="kdkmp-field min-h-[54px] font-mono text-xl font-bold tracking-wide"
                 />
-                <p className="mt-1.5 text-xs text-zinc-500">
-                  Contoh: <span className="font-mono font-semibold text-zinc-700">081234567890</span>. Pastikan WA aktif menerima pesan.
+                <p
+                  className={`mt-1.5 text-xs font-semibold ${
+                    !noWa
+                      ? 'text-zinc-500'
+                      : isWaValid
+                        ? 'text-emerald-700'
+                        : 'text-[#CC2331]'
+                  }`}
+                >
+                  {!noWa
+                    ? 'Contoh: 081234567890. Pastikan WA aktif menerima pesan.'
+                    : isWaValid
+                      ? `Format nomor valid (${cleanWa}).`
+                      : 'Harus diawali 08 / 628 dengan panjang 10–14 digit.'}
                 </p>
               </div>
             </div>
@@ -1019,7 +1115,7 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
                 </button>
                 <button
                   type="button"
-                  disabled={!cleanWa || cleanWa.length < 9}
+                  disabled={!isWaValid}
                   onClick={() => {
                     setErrorMsg('');
                     setStep(3);
@@ -1180,7 +1276,7 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
                 </div>
               </div>
 
-              {/* OCR status: scan kamera & galeri terisi otomatis (PP-OCRv6, tanpa AI) */}
+              {/* OCR status */}
               {(scanningOcr || ocrMsg) && (
                 <div className="rounded-2xl border border-[#CC2331]/15 bg-[#FDF2F3]/80 p-3.5">
                   <div className="flex items-center gap-2">
@@ -1194,9 +1290,54 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
                             : 'text-[#CC2331]'
                       }`}
                     >
-                      {scanningOcr ? 'Membaca foto otomatis (PP-OCRv6)...' : ocrMsg?.text}
+                      {scanningOcr
+                        ? village.gemini_configured
+                          ? 'Membaca foto otomatis di server...'
+                          : 'Membaca foto otomatis (PP-OCRv6)...'
+                        : ocrMsg?.text}
                     </p>
                   </div>
+                </div>
+              )}
+
+              {/* Validasi Domisili Desa */}
+              {residencyCheck.status === 'resident' && (
+                <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <span>{residencyCheck.message}</span>
+                </div>
+              )}
+              {residencyCheck.status === 'non_resident' && (
+                <div className="flex items-start gap-2 rounded-2xl border border-red-200 bg-red-50 px-3.5 py-3 text-xs font-bold text-red-900">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#CC2331]" />
+                  <span>
+                    {residencyCheck.message} Pendaftaran ini khusus untuk warga Desa{' '}
+                    {village.desa}.
+                  </span>
+                </div>
+              )}
+
+              {/* Peringatan NIK KTP beda dengan NIK Cek Desil */}
+              {nikMismatch && (
+                <div className="flex items-start gap-2 rounded-2xl border border-red-200 bg-red-50 px-3.5 py-3 text-xs font-bold text-red-900">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#CC2331]" />
+                  <span>
+                    NIK pada foto KTP (<span className="font-mono">{scannedKtpNik}</span>) berbeda
+                    dengan NIK yang dicek Desil (<span className="font-mono">{cleanNik}</span>).
+                    Pastikan mengunggah KTP milik sendiri.
+                  </span>
+                </div>
+              )}
+
+              {/* Peringatan ketidaksesuaian KTP vs KK */}
+              {ktpKkCheck.status === 'mismatch' && ktpKkCheck.issues.length > 0 && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs text-amber-950">
+                  <p className="font-extrabold">Periksa ulang data KTP &amp; KK:</p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 font-medium">
+                    {ktpKkCheck.issues.slice(0, 3).map((issue, idx) => (
+                      <li key={idx}>{issue}</li>
+                    ))}
+                  </ul>
                 </div>
               )}
 
@@ -1217,13 +1358,25 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-[11px] font-extrabold uppercase tracking-wider text-zinc-600">
-                    Nomor KK (16 Digit)
-                  </label>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-600">
+                      Nomor KK (16 Digit) <span className="text-[#CC2331]">*</span>
+                    </label>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                        digitsOnly(noKk).length === 16
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : 'bg-zinc-100 text-zinc-500'
+                      }`}
+                    >
+                      {digitsOnly(noKk).length}/16
+                    </span>
+                  </div>
                   <input
                     type="tel"
                     inputMode="numeric"
                     maxLength={16}
+                    required
                     value={digitsOnly(noKk)}
                     onChange={(e) => setNoKk(digitsOnly(e.target.value).slice(0, 16))}
                     placeholder="331801xxxxxxxxxx"
@@ -1234,12 +1387,13 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="mb-1 block text-[11px] font-extrabold uppercase tracking-wider text-zinc-600">
-                      RT
+                      RT <span className="text-[#CC2331]">*</span>
                     </label>
                     <input
                       type="tel"
                       inputMode="numeric"
                       maxLength={3}
+                      required
                       value={digitsOnly(rt)}
                       onChange={(e) => setRt(digitsOnly(e.target.value).slice(0, 3))}
                       placeholder="001"
@@ -1248,12 +1402,13 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-extrabold uppercase tracking-wider text-zinc-600">
-                      RW
+                      RW <span className="text-[#CC2331]">*</span>
                     </label>
                     <input
                       type="tel"
                       inputMode="numeric"
                       maxLength={3}
+                      required
                       value={digitsOnly(rw)}
                       onChange={(e) => setRw(digitsOnly(e.target.value).slice(0, 3))}
                       placeholder="002"
@@ -1336,6 +1491,26 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
             onManualCapture={handleManualCapture}
           />
         )}
+
+        {/* Loading Popups — tampil langsung agar warga tahu proses sedang berjalan */}
+        <LoadingProgressPopup
+          active={scanningOcr}
+          kind="scan"
+          delayMs={0}
+          title="Membaca Dokumen..."
+          subtitle={
+            village.gemini_configured
+              ? 'Sedang mengekstrak data dari foto KTP/KK secara otomatis...'
+              : 'Sedang membaca teks dokumen dengan PP-OCRv6 di HP...'
+          }
+        />
+        <LoadingProgressPopup
+          active={submitting}
+          kind="upload"
+          delayMs={0}
+          title="Menyimpan Pendaftaran..."
+          subtitle="Mengunggah foto KTP & KK, memvalidasi data, dan membuat Kartu Bukti Antrean..."
+        />
 
         {/* STEP 4: KARTU BUKTI PENDAFTARAN */}
         {step === 4 && receipt && (
