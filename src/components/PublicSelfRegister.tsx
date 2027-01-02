@@ -324,6 +324,18 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
   const nikMismatch =
     isValid16Digit(cleanNik) && isValid16Digit(scannedKtpNik) && scannedKtpNik !== cleanNik;
 
+  // Blokir tombol bila ada pelanggaran validasi keras (desa tidak cocok / NIK beda)
+  const hasHardValidationBlock = residencyCheck.status === 'non_resident' || nikMismatch;
+  const isStep3Valid = Boolean(
+    ktpDataUrl &&
+      kkDataUrl &&
+      !hasHardValidationBlock &&
+      namaLengkap.trim().length >= 3 &&
+      isValid16Digit(digitsOnly(noKk)) &&
+      digitsOnly(rt) &&
+      digitsOnly(rw)
+  );
+
   // Cek kecocokan silang KTP & KK
   const ktpKkCheck = useMemo(
     () =>
@@ -528,12 +540,16 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
 
   const hapusFotoKtp = () => {
     setKtpDataUrl('');
+    setKtpFields(null);
+    setErrorMsg('');
     setOcrMsg(null);
     if (ktpGalleryRef.current) ktpGalleryRef.current.value = '';
   };
 
   const hapusFotoKk = () => {
     setKkDataUrl('');
+    setKkFields(null);
+    setErrorMsg('');
     setOcrMsg(null);
     if (kkGalleryRef.current) kkGalleryRef.current.value = '';
   };
@@ -1448,25 +1464,30 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
               <div className="mx-auto flex max-w-lg gap-2.5">
                 <button
                   type="button"
-                  disabled={submitting}
+                  disabled={submitting || scanningOcr || hasHardValidationBlock}
                   onClick={() => {
                     setErrorMsg('');
                     setStep(2);
                     scrollTopSmooth();
                   }}
-                  className="flex min-h-[52px] items-center justify-center rounded-2xl border border-zinc-200 bg-white px-4 text-sm font-bold text-[#141416] transition hover:bg-zinc-50 disabled:opacity-50"
+                  className="flex min-h-[52px] items-center justify-center rounded-2xl border border-zinc-200 bg-white px-4 text-sm font-bold text-[#141416] transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
-                  className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#CC2331] px-5 text-sm font-extrabold text-white shadow-md shadow-[#CC2331]/20 transition hover:bg-[#B01B27] active:scale-[0.99] disabled:opacity-60"
+                  disabled={submitting || scanningOcr || !isStep3Valid}
+                  className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#CC2331] px-5 text-sm font-extrabold text-white shadow-md shadow-[#CC2331]/20 transition hover:bg-[#B01B27] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
                 >
                   {submitting ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
                       Menyimpan...
+                    </>
+                  ) : hasHardValidationBlock ? (
+                    <>
+                      <Lock className="h-4 w-4" />
+                      Perbaiki Dokumen Dulu
                     </>
                   ) : (
                     <>
