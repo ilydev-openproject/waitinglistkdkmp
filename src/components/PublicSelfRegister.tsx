@@ -18,14 +18,20 @@ import {
   Printer,
   RotateCcw,
   ShieldCheck,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { CekDesilWidget } from './CekDesilWidget';
+import { DocumentScanCamera } from './DocumentScanCamera';
 import { processImageInBrowser } from '@/lib/imageUtils';
+import {
+  scanKkImage,
+  scanKtpImage,
+  type KkScanResult,
+  type KtpScanResult,
+} from '@/lib/paddleOcr';
 import { normalizeDesil } from '@/lib/desil';
 import { digitsOnly, isValid16Digit, normalizePhone, upperText } from '@/lib/validators';
-import type { KkMember } from '@/lib/types';
+import type { KkFields, KkMember, KtpFields } from '@/lib/types';
 
 export interface PublicVillageInfo {
   slug: string;
@@ -159,10 +165,12 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
   const [alamat, setAlamat] = useState('');
   const [rt, setRt] = useState('');
   const [rw, setRw] = useState('');
-  const [extraOcrData, setExtraOcrData] = useState<Record<string, unknown>>({});
+  const [ktpFields, setKtpFields] = useState<KtpFields | null>(null);
+  const [kkFields, setKkFields] = useState<KkFields | null>(null);
   const [members, setMembers] = useState<KkMember[]>([]);
   const [ocrSource, setOcrSource] = useState('mandiri');
   const [scanningOcr, setScanningOcr] = useState(false);
+  const [scanTarget, setScanTarget] = useState<'ktp' | 'kk' | null>(null);
   const [ocrMsg, setOcrMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Submission / UI
@@ -171,15 +179,34 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
   const [receipt, setReceipt] = useState<RegistrationReceipt | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
-  const ktpCameraRef = useRef<HTMLInputElement>(null);
   const ktpGalleryRef = useRef<HTMLInputElement>(null);
-  const kkCameraRef = useRef<HTMLInputElement>(null);
   const kkGalleryRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
   const cleanNik = digitsOnly(nik);
   const cleanWa = normalizePhone(noWa);
   const desilBanner = useMemo(() => getPublicDesilBanner(desil), [desil]);
+  const extraOcrData = useMemo<Record<string, unknown>>(() => {
+    const ktp = ktpFields;
+    const kk = kkFields;
+    return {
+      tempat_lahir: ktp?.tempat_lahir || '',
+      tanggal_lahir: ktp?.tanggal_lahir || '',
+      jenis_kelamin: ktp?.jenis_kelamin || '',
+      golongan_darah: ktp?.golongan_darah || '',
+      dusun: ktp?.dusun || kk?.dusun || '',
+      desa_kelurahan: ktp?.desa_kelurahan || kk?.desa_kelurahan || village.desa,
+      kecamatan: ktp?.kecamatan || kk?.kecamatan || village.kecamatan,
+      kabupaten_kota: ktp?.kabupaten_kota || kk?.kabupaten_kota || village.kabupaten,
+      provinsi: ktp?.provinsi || kk?.provinsi || village.provinsi,
+      agama: ktp?.agama || '',
+      status_perkawinan: ktp?.status_perkawinan || '',
+      pekerjaan: ktp?.pekerjaan || '',
+      kewarganegaraan: ktp?.kewarganegaraan || 'WNI',
+      berlaku_hingga: ktp?.berlaku_hingga || 'SEUMUR HIDUP',
+      nama_kepala_keluarga: kk?.nama_kepala_keluarga || '',
+    };
+  }, [ktpFields, kkFields, village]);
 
   const scrollTopSmooth = () => {
     if (typeof window !== 'undefined') {
@@ -187,71 +214,77 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
     }
   };
 
+  const applyKtp = (dataUrl: string, ktp: KtpFields) => {
+    setKtpDataUrl(dataUrl);
+    setKtpFields(ktp);
+    setOcrSource('ppocrv6-local');
+    if (ktp.nama_lengkap) setNamaLengkap(upperText(ktp.nama_lengkap));
+    if (ktp.alamat) setAlamat(upperText(ktp.alamat));
+    if (ktp.rt) setRt(digitsOnly(ktp.rt).slice(0, 3));
+    if (ktp.rw) setRw(digitsOnly(ktp.rw).slice(0, 3));
+    setErrorMsg('');
+    setOcrMsg({
+      ok: true,
+      text: 'KTP terbaca otomatis. Periksa kembali data sebelum mengirim.',
+    });
+  };
+
+  const applyKk = (dataUrl: string, kk: KkFields, anggota: KkMember[]) => {
+    setKkDataUrl(dataUrl);
+    setKkFields(kk);
+    setOcrSource('ppocrv6-local');
+    if (kk.no_kk) setNoKk(digitsOnly(kk.no_kk));
+    if (kk.alamat && !ktpFields?.alamat) setAlamat((prev) => prev || upperText(kk.alamat));
+    if (kk.rt && !ktpFields?.rt) setRt((prev) => prev || digitsOnly(kk.rt).slice(0, 3));
+    if (kk.rw && !ktpFields?.rw) setRw((prev) => prev || digitsOnly(kk.rw).slice(0, 3));
+    if (anggota.length > 0) setMembers(anggota);
+    setErrorMsg('');
+    setOcrMsg({
+      ok: true,
+      text: 'KK terbaca otomatis. Periksa kembali data sebelum mengirim.',
+    });
+  };
+
+  const handleKtpCaptured = (dataUrl: string, result: KtpScanResult) => {
+    setScanTarget(null);
+    applyKtp(dataUrl, result.ktp);
+  };
+
+  const handleKkCaptured = (dataUrl: string, result: KkScanResult) => {
+    setScanTarget(null);
+    applyKk(dataUrl, result.kk, result.anggota);
+  };
+
   const handleSelectPhoto = async (kind: 'ktp' | 'kk', file?: File | null) => {
     if (!file) return;
     setErrorMsg('');
+    setOcrMsg(null);
+    setScanningOcr(true);
     try {
       const prepared = await processImageInBrowser(file, 0, 1200, 0.78);
-      if (kind === 'ktp') setKtpDataUrl(prepared.dataUrl);
-      else setKkDataUrl(prepared.dataUrl);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal memproses foto.');
-    }
-  };
-
-  const handleScanOcr = async () => {
-    if (!ktpDataUrl && !kkDataUrl) {
-      setOcrMsg({ ok: false, text: 'Unggah foto KTP atau KK terlebih dahulu.' });
-      return;
-    }
-    setScanningOcr(true);
-    setOcrMsg(null);
-    setErrorMsg('');
-    try {
-      const res = await fetch('/api/public/ocr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          desa: village.slug,
-          ktp_image: ktpDataUrl || undefined,
-          kk_image: kkDataUrl || undefined,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || 'Gagal membaca foto otomatis. Silakan isi manual.');
+      if (kind === 'ktp') {
+        setKtpDataUrl(prepared.dataUrl);
+        const result = await scanKtpImage(prepared.dataUrl);
+        if (result.ready) {
+          applyKtp(prepared.dataUrl, result.ktp);
+        } else {
+          setOcrMsg({
+            ok: false,
+            text: 'Foto KTP belum terbaca jelas. Coba scan ulang dengan kamera atau isi manual.',
+          });
+        }
+      } else {
+        setKkDataUrl(prepared.dataUrl);
+        const result = await scanKkImage(prepared.dataUrl);
+        if (result.ready) {
+          applyKk(prepared.dataUrl, result.kk, result.anggota);
+        } else {
+          setOcrMsg({
+            ok: false,
+            text: 'Foto KK belum terbaca jelas. Coba scan ulang dengan kamera atau isi manual.',
+          });
+        }
       }
-
-      const ktp = data.ktp || {};
-      const kk = data.kk || {};
-      if (ktp.nama_lengkap) setNamaLengkap(upperText(ktp.nama_lengkap));
-      if (kk.no_kk) setNoKk(digitsOnly(kk.no_kk));
-      if (ktp.alamat || kk.alamat) setAlamat(upperText(ktp.alamat || kk.alamat));
-      if (ktp.rt || kk.rt) setRt(digitsOnly(ktp.rt || kk.rt).slice(0, 3));
-      if (ktp.rw || kk.rw) setRw(digitsOnly(ktp.rw || kk.rw).slice(0, 3));
-      if (Array.isArray(kk.anggota_keluarga)) setMembers(kk.anggota_keluarga);
-      setOcrSource(String(data.ocr_source || 'gemini'));
-      setExtraOcrData({
-        tempat_lahir: ktp.tempat_lahir || '',
-        tanggal_lahir: ktp.tanggal_lahir || '',
-        jenis_kelamin: ktp.jenis_kelamin || '',
-        golongan_darah: ktp.golongan_darah || '',
-        dusun: ktp.dusun || '',
-        desa_kelurahan: ktp.desa_kelurahan || kk.desa_kelurahan || village.desa,
-        kecamatan: ktp.kecamatan || kk.kecamatan || village.kecamatan,
-        kabupaten_kota: ktp.kabupaten_kota || kk.kabupaten_kota || village.kabupaten,
-        provinsi: ktp.provinsi || kk.provinsi || village.provinsi,
-        agama: ktp.agama || '',
-        status_perkawinan: ktp.status_perkawinan || '',
-        pekerjaan: ktp.pekerjaan || '',
-        kewarganegaraan: ktp.kewarganegaraan || 'WNI',
-        berlaku_hingga: ktp.berlaku_hingga || 'SEUMUR HIDUP',
-        nama_kepala_keluarga: kk.nama_kepala_keluarga || '',
-      });
-      setOcrMsg({
-        ok: true,
-        text: 'Data berhasil dibaca otomatis! Periksa kembali sebelum mengirim.',
-      });
     } catch (err) {
       setOcrMsg({
         ok: false,
@@ -357,9 +390,11 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
     setAlamat('');
     setRt('');
     setRw('');
-    setExtraOcrData({});
+    setKtpFields(null);
+    setKkFields(null);
     setMembers([]);
     setOcrSource('mandiri');
+    setScanTarget(null);
     setOcrMsg(null);
     setErrorMsg('');
     setReceipt(null);
@@ -804,29 +839,13 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
                 </p>
               </div>
 
-              {/* Hidden File Inputs (Camera + Gallery) */}
-              <input
-                ref={ktpCameraRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="hidden"
-                onChange={(e) => handleSelectPhoto('ktp', e.target.files?.[0])}
-              />
+              {/* Hidden File Input (Gallery) */}
               <input
                 ref={ktpGalleryRef}
                 type="file"
                 accept="image/*"
                 className="hidden"
                 onChange={(e) => handleSelectPhoto('ktp', e.target.files?.[0])}
-              />
-              <input
-                ref={kkCameraRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="hidden"
-                onChange={(e) => handleSelectPhoto('kk', e.target.files?.[0])}
               />
               <input
                 ref={kkGalleryRef}
@@ -863,11 +882,11 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
                 <div className="mt-2.5 grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => ktpCameraRef.current?.click()}
+                    onClick={() => setScanTarget('ktp')}
                     className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#141416] px-3 text-xs font-bold text-white transition hover:bg-black"
                   >
                     <Camera className="h-3.5 w-3.5" />
-                    Kamera
+                    Scan Kamera
                   </button>
                   <button
                     type="button"
@@ -907,11 +926,11 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
                 <div className="mt-2.5 grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => kkCameraRef.current?.click()}
+                    onClick={() => setScanTarget('kk')}
                     className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#141416] px-3 text-xs font-bold text-white transition hover:bg-black"
                   >
                     <Camera className="h-3.5 w-3.5" />
-                    Kamera
+                    Scan Kamera
                   </button>
                   <button
                     type="button"
@@ -924,41 +943,23 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
                 </div>
               </div>
 
-              {/* Optional AI auto-fill */}
-              {village.gemini_configured && (ktpDataUrl || kkDataUrl) && (
+              {/* OCR status: scan kamera & galeri terisi otomatis (PP-OCRv6, tanpa AI) */}
+              {(scanningOcr || ocrMsg) && (
                 <div className="rounded-2xl border border-[#CC2331]/15 bg-[#FDF2F3]/80 p-3.5">
-                  <div className="flex items-center justify-between gap-2.5">
-                    <div className="min-w-0">
-                      <p className="text-xs font-extrabold text-[#141416]">
-                        Baca Otomatis dari Foto
-                      </p>
-                      <p className="text-[11px] text-zinc-600">
-                        Isi Nama, No. KK &amp; Alamat otomatis.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={scanningOcr}
-                      onClick={handleScanOcr}
-                      className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#CC2331] px-3.5 text-xs font-extrabold text-white transition hover:bg-[#B01B27] disabled:opacity-50"
-                    >
-                      {scanningOcr ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Sparkles className="h-3.5 w-3.5" />
-                      )}
-                      {scanningOcr ? 'Membaca...' : 'Scan'}
-                    </button>
-                  </div>
-                  {ocrMsg && (
+                  <div className="flex items-center gap-2">
+                    {scanningOcr && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#CC2331]" />}
                     <p
-                      className={`mt-2 text-xs font-semibold ${
-                        ocrMsg.ok ? 'text-emerald-700' : 'text-[#CC2331]'
+                      className={`text-xs font-semibold ${
+                        scanningOcr
+                          ? 'text-zinc-700'
+                          : ocrMsg?.ok
+                            ? 'text-emerald-700'
+                            : 'text-[#CC2331]'
                       }`}
                     >
-                      {ocrMsg.text}
+                      {scanningOcr ? 'Membaca foto otomatis (PP-OCRv6)...' : ocrMsg?.text}
                     </p>
-                  )}
+                  </div>
                 </div>
               )}
 
@@ -1085,6 +1086,16 @@ export function PublicSelfRegister({ village }: { village: PublicVillageInfo }) 
               </div>
             </div>
           </form>
+        )}
+
+        {scanTarget && (
+          <DocumentScanCamera
+            key={scanTarget}
+            kind={scanTarget}
+            onClose={() => setScanTarget(null)}
+            onKtpCaptured={handleKtpCaptured}
+            onKkCaptured={handleKkCaptured}
+          />
         )}
 
         {/* STEP 4: KARTU BUKTI PENDAFTARAN */}
